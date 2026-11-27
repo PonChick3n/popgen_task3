@@ -8,7 +8,9 @@
 #      (алгоритм sNMF, пакет LEA), выбор числа кластеров K.
 #   4. Матрица родства (IBS и коэффициент родства бета Вейра–Гуде),
 #      тепловая карта и граф сети родства.
-#   5. Спектр частот аллелей как проверка на «бутылочное горлышко».
+#
+# Проверка на «бутылочное горлышко» (D Таджимы и затухание LD с двумя участками
+# блоков гаплотипов и без них) выполняется на этапах 2 и 3.
 #
 # Необходимые пакеты: data.table, ggplot2, patchwork, maps, igraph,
 #                     gdsfmt, SNPRelate, LEA
@@ -399,54 +401,5 @@ cairo_pdf(file.path(PATH$fig, "fig1_kinship_network.pdf"), width = 8, height = 6
 png(file.path(PATH$fig, "fig1_kinship_network.png"), width = 8, height = 6, units = "in", res = 200)
 draw_network(); dev.off()
 message("Рисунок сохранён: fig1_kinship_network")
-
-# =============================================================================
-# 6. Спектр частот аллелей и «бутылочное горлышко»
-# =============================================================================
-# После резкого сокращения численности редкие аллели теряются первыми, поэтому
-# в спектре частот остаётся мало редких вариантов и относительно много вариантов
-# средней частоты. Сравниваем наблюдаемый «свёрнутый» спектр (по частоте
-# минорного аллеля) с ожиданием для популяции постоянного размера:
-#   E[число сайтов с минорным аллелем у i линий]  ~  1/i + 1/(n - i).
-# Чтобы у всех сайтов был одинаковый размер выборки, каждый сайт случайно
-# прореживаем до N_SFS линий без пропусков.
-sfs_folded <- function(h, n_proj) {
-  counts <- apply(h, 2, function(x) {
-    x <- x[!is.na(x)]
-    if (length(x) < n_proj) return(NA_integer_)
-    k <- sum(sample(x, n_proj))
-    min(k, n_proj - k)
-  })
-  counts <- counts[!is.na(counts) & counts > 0]
-  tabulate(counts, nbins = n_proj %/% 2)
-}
-sfs_expected <- function(n_proj, s_total) {
-  i <- 1:(n_proj %/% 2)
-  e <- 1 / i + 1 / (n_proj - i)
-  if (n_proj %% 2 == 0) e[length(e)] <- e[length(e)] / 2
-  s_total * e / sum(e)
-}
-sfs_table <- function(h, n_proj, label) {
-  obs <- sfs_folded(h, n_proj)
-  data.table(group = label, i = seq_along(obs), observed = obs, expected = sfs_expected(n_proj, sum(obs)))
-}
-# Общая выборка (структура завышает долю частых аллелей) и отдельно TUR —
-# самый многочисленный регион из центра происхождения, без влияния структуры
-sfs <- rbind(sfs_table(hap, 100, "Все образцы (прорежено до n = 100)"),
-             sfs_table(hap[meta$region == "TUR", ], 24, "TUR (прорежено до n = 24)"))
-sfs[, bin := cut(i / max(i), breaks = c(0, 0.1, 0.2, 0.4, 0.6, 0.8, 1),
-                 labels = c("0–5", "5–10", "10–20", "20–30", "30–40", "40–50")), by = group]
-sfs_binned <- sfs[, .(Наблюдается = as.numeric(sum(observed)), `Ожидается (нейтр.)` = round(sum(expected), 1)),
-                  by = .(Группа = group, `MAF, %` = bin)]
-print(sfs_binned)
-save_table(sfs_binned, "tab1_sfs_folded")
-
-p_sfs <- ggplot(melt(sfs_binned, id.vars = c("Группа", "MAF, %")),
-                aes(`MAF, %`, value, fill = variable)) +
-  geom_col(position = "dodge") + facet_wrap(~Группа, scales = "free_y") +
-  scale_fill_manual(values = c("Наблюдается" = "#D55E00", "Ожидается (нейтр.)" = "grey60"), name = NULL) +
-  labs(x = "Частота минорного аллеля, %", y = "Число SNP") +
-  theme(legend.position = "top")
-save_plot(p_sfs, "fig1_sfs", width = 8.5, height = 3.6)
 
 message("Этап 1 завершён")

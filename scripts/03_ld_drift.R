@@ -5,7 +5,8 @@
 #   1. Считает неравновесие по сцеплению r² между всеми парами SNP внутри
 #      хромосом отдельно для каждой региональной популяции (SNPRelate).
 #   2. Строит кривые затухания r² с расстоянием, подгоняет экспоненциальную
-#      модель и оценивает расстояние полузатухания LD.
+#      модель и оценивает расстояние полузатухания LD — по всем SNP и без двух
+#      участков с длинными блоками гаплотипов (Ca4 и Ca1).
 #   3. Оценивает фоновое LD между несцепленными локусами (разные хромосомы)
 #      и по нему — эффективную численность Ne.
 #   4. Количественно описывает дрейф в регионах: разнообразие, доля
@@ -50,11 +51,11 @@ DIST_LABELS <- c("<1 т.п.н.", "1–100 т.п.н.", "0.1–0.5", "0.5–1", "1
 # исправленное значение  r²_adj = r² - 1/(n - 1).
 gds <- snpgdsOpen(PATH$gds)
 
-ld_for_group <- function(samples, label) {
+ld_for_group <- function(samples, label, keep = rep(TRUE, ncol(hap))) {
   h <- hap[samples, , drop = FALSE]
   n_called <- colSums(!is.na(h))
   maf <- pmin(colMeans(h, na.rm = TRUE), 1 - colMeans(h, na.rm = TRUE))
-  use <- which(n_called >= LD_MIN_LINES & maf >= LD_MIN_MAF)     # SNP, информативные в группе
+  use <- which(keep & n_called >= LD_MIN_LINES & maf >= LD_MIN_MAF)   # SNP, информативные в группе
 
   # Число линий, генотипированных одновременно по обоим SNP пары
   present <- !is.na(h[, use])
@@ -82,6 +83,11 @@ groups <- c(setNames(lapply(REGIONS, function(r) meta[region == r, sample]), REG
 ld_list <- lapply(names(groups), function(g) ld_for_group(groups[[g]], g))
 names(ld_list) <- names(groups)
 ld <- rbindlist(ld_list)
+# Тот же расчёт без двух участков с длинными блоками гаплотипов (Ca4 и Ca1)
+outside_blocks <- !in_blocks(snp$chr, snp$pos)
+message(sprintf("SNP в двух участках с блоками гаплотипов: %d из %d", sum(!outside_blocks), nrow(snp)))
+ld_outside <- rbindlist(lapply(REGIONS, function(g) ld_for_group(groups[[g]], g, keep = outside_blocks)))
+ld_outside[, group := factor(group, levels = c(REGIONS, "Все"))]
 snpgdsClose(gds)
 ld[, group := factor(group, levels = c(REGIONS, "Все"))]
 
@@ -104,9 +110,9 @@ background <- ld[linked == FALSE, .(r2_unlinked = mean(r2), r2_unlinked_adj = me
 #   d_1/2 = lambda · ln 2
 # (Классическая модель Хилла–Вейра здесь неприменима: её максимум r² < 0.5,
 #  а наблюдаемое r² на коротких расстояниях достигает 0.8.)
-fit_decay <- function(d, r2, bg) {
+fit_decay <- function(d, r2, bg, lambda_start = 5e6) {
   fit <- nls(r2 ~ bg + (r0 - bg) * exp(-d / lambda),
-             start = list(r0 = 0.8, lambda = 5e6),
+             start = list(r0 = 0.8, lambda = lambda_start),
              lower = c(r0 = 0, lambda = 1e3), upper = c(r0 = 1, lambda = 1e9), algorithm = "port")
   as.list(coef(fit))
 }
@@ -120,22 +126,44 @@ decay_fit <- merge(linked, background, by = "group")[, {
 decay_fit <- merge(decay_fit, background, by = "group")
 decay_fit[, n_snp := sapply(as.character(group), function(g) attr(ld_list[[g]], "n_snp"))]
 
+# --- Без двух участков с блоками гаплотипов ---
+linked_outside <- ld_outside[linked == TRUE]
+linked_outside[, bin := cut(dist, DIST_BREAKS, labels = DIST_LABELS, include.lowest = TRUE)]
+decay_outside <- linked_outside[, .(dist_mean = mean(dist), r2 = mean(r2), n_pairs = .N), keyby = .(group, bin)]
+background_outside <- ld_outside[linked == FALSE, .(r2_unlinked = mean(r2)), keyby = group]
+fit_outside <- merge(linked_outside, background_outside, by = "group")[, {
+  fit <- fit_decay(dist, r2, r2_unlinked[1], lambda_start = 5e5)
+  .(r0_outside = fit$r0, lambda_outside = fit$lambda, half_decay_outside_mb = fit$lambda * log(2) / 1e6,
+    r2_mid_outside = mean(r2[dist > 2e6 & dist <= 5e6]), r2_unlinked_outside = r2_unlinked[1])
+}, keyby = group]
+decay_fit <- merge(decay_fit, fit_outside, by = "group", all.x = TRUE)
+decay_fit <- merge(decay_fit, linked[, .(r2_mid = mean(r2[dist > 2e6 & dist <= 5e6])), keyby = group], by = "group")
+
 ld_table <- decay_fit[, .(Группа = group, `SNP (MAF>=0.1)` = n_snp, `Пар SNP на одной хромосоме` = n_pairs,
                           `r² (<1 т.п.н.)` = round(r2_short, 2),
                           `r² (>20 млн п.н.)` = round(r2_long, 3),
                           `r² между хромосомами` = round(r2_unlinked, 3),
                           `r0 (модель)` = round(r0, 2),
-                          `Полузатухание, млн п.н.` = round(half_decay_mb, 1))]
+                          `Полузатухание, млн п.н.` = round(half_decay_mb, 1),
+                          `r² (2–5 млн п.н.)` = round(r2_mid, 2),
+                          `r² (2–5 млн п.н.) без блоков` = round(r2_mid_outside, 2),
+                          `Полузатухание без блоков, млн п.н.` = round(half_decay_outside_mb, 2))]
 print(ld_table)
 save_table(ld_table, "tab2_ld_decay")
 
 # Модельные кривые для графика
 curve <- decay_fit[, .(dist = 10^seq(2, 7.7, length.out = 200)), by = .(group, r0, lambda, r2_unlinked)]
 curve[, r2 := r2_unlinked + (r0 - r2_unlinked) * exp(-dist / lambda)]
+curve_outside <- decay_fit[group != "Все", .(dist = 10^seq(2, 7.7, length.out = 200)),
+                           by = .(group, r0_outside, lambda_outside, r2_unlinked_outside)]
+curve_outside[, r2 := r2_unlinked_outside + (r0_outside - r2_unlinked_outside) * exp(-dist / lambda_outside)]
 
 p_decay <- ggplot(decay[group != "Все"], aes(dist_mean, r2, colour = group)) +
   geom_line(data = curve[group != "Все"], aes(dist, r2), linewidth = 0.5) +
   geom_point(aes(size = n_pairs), alpha = 0.9) +
+  # серым — те же оценки без двух участков с блоками гаплотипов
+  geom_line(data = curve_outside, aes(dist, r2), colour = "grey35", linetype = "dashed", linewidth = 0.5) +
+  geom_point(data = decay_outside, aes(dist_mean, r2), colour = "grey35", shape = 1, size = 1.8) +
   geom_hline(data = background[group != "Все"], aes(yintercept = r2_unlinked, colour = group),
              linetype = "dotted") +
   facet_wrap(~group, nrow = 2) +

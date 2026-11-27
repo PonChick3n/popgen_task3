@@ -210,8 +210,14 @@ hka_test <- function(region) {
              p = pchisq(x2, length(S) - 1, lower.tail = FALSE))
 }
 hka_summary <- rbindlist(lapply(setdiff(REGIONS, REF_POP), hka_test))
+# Проверка применимости: при верной нулевой гипотезе X² должно быть порядка числа
+# степеней свободы. Если оно намного меньше (вероятность P(хи² <= X²) близка к
+# нулю), дисперсии в знаменателе завышены и критерий неинформативен: хромосома
+# не является нерекомбинирующим локусом, а «дивергенция» между популяциями
+# одного вида считается по тем же SNP, что и полиморфизм.
 hka_table <- hka_summary[, .(Регион = region, `T (в ед. 2Ne)` = round(T_hat, 2), `X²` = round(x2, 2),
-                             `ст. св.` = df, p = signif(p, 2))]
+                             `ст. св.` = df, p = signif(p, 2),
+                             `P(хи² <= X²)` = signif(pchisq(x2, df), 2))]
 print(hka_table)
 save_table(hka_table, "tab4_hka_test")
 

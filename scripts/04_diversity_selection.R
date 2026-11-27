@@ -54,6 +54,9 @@ proj <- lapply(setNames(REGIONS, REGIONS), function(r) project_sites(cnt$k[r, ],
 a1 <- sum(1 / (1:(M_PROJ - 1)))
 
 # --- По всему геному ---
+# Второй вариант — без двух участков с длинными блоками гаплотипов (Ca4 и Ca1):
+# он показывает, на чём держится знак D.
+outside_blocks <- !in_blocks(snp$chr, snp$pos)
 genome_stats <- rbindlist(lapply(REGIONS, function(r) {
   P <- proj[[r]]
   ok <- !is.na(P[, 1])
@@ -63,9 +66,12 @@ genome_stats <- rbindlist(lapply(REGIONS, function(r) {
   #  набора SNP со всего генома не подходит.)
   terms <- site_theta_terms(P)
   jk <- block_jackknife(terms$pi - terms$seg / a1, block = block)
+  st_out <- neutrality_stats(colSums(P[ok & outside_blocks, 2:M_PROJ]))
+  jk_out <- block_jackknife((terms$pi - terms$seg / a1)[outside_blocks], block = block[outside_blocks])
   data.table(region = r, n_sites = sum(ok), S = st["S"], theta_w = st["theta_w"], pi = st["pi"],
              tajima_d = st["tajima_d"], diff = jk["estimate"], z = jk["z"],
-             p = 2 * pnorm(-abs(jk["z"])))
+             p = 2 * pnorm(-abs(jk["z"])),
+             tajima_d_out = st_out["tajima_d"], p_out = 2 * pnorm(-abs(jk_out["z"])))
 }))
 genome_table <- genome_stats[, .(Регион = region, `Сайтов` = n_sites,
                                  `S (полиморфных, n = 12)` = round(S, 1),
@@ -73,7 +79,9 @@ genome_table <- genome_stats[, .(Регион = region, `Сайтов` = n_sites
                                  `pi на 1 млн п.н.` = round(pi / GENOME_MB, 3),
                                  `D Таджимы` = round(tajima_d, 2),
                                  `Z (pi - тета_W)` = round(z, 1),
-                                 `p` = signif(p, 2))]
+                                 `p` = signif(p, 2),
+                                 `D без блоков` = round(tajima_d_out, 2),
+                                 `p без блоков` = signif(p_out, 2))]
 print(genome_table)
 save_table(genome_table, "tab3_diversity_genome")
 

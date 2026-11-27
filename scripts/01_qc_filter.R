@@ -18,6 +18,7 @@
 # =============================================================================
 
 source("scripts/00_config.R")
+source("scripts/functions_popgen.R")   # F_ST для проверки чувствительности фильтра
 suppressPackageStartupMessages({
   library(readxl)      # чтение .xlsx
   library(vcfR)        # чтение VCF вместе с глубиной покрытия аллелей
@@ -214,6 +215,26 @@ filter_log <- data.table(
 )
 print(filter_log)
 save_table(filter_log, "tab0_filter_log")
+
+# ---- Чувствительность к порогу доли генотипов --------------------------------
+# Порог 70 % — компромисс между числом SNP и долей пропусков. Проверяем, что
+# выводы от него не зависят: для порогов 50–90 % считаем число SNP и попарные
+# F_ST между регионами и сравниваем их с основным вариантом (70 %).
+pairwise_fst <- function(sites) {
+  cnt <- pop_counts(hap[, sites, drop = FALSE], meta$region)
+  apply(combn(REGIONS, 2), 2, function(pp)
+    fst_hudson(cnt$k[pp[1], ], cnt$n[pp[1], ], cnt$k[pp[2], ], cnt$n[pp[2], ]))
+}
+fst_main <- pairwise_fst(which(step3))
+sensitivity <- rbindlist(lapply(c(0.5, 0.6, 0.7, 0.8, 0.9), function(threshold) {
+  sites <- which(step1 & snp$call_rate >= threshold & snp$n_minor >= 1)
+  fst <- pairwise_fst(sites)
+  data.table(`Порог доли генотипов, %` = 100 * threshold, `Число SNP` = length(sites),
+             `Средний попарный F_ST` = round(mean(fst), 3),
+             `Корреляция F_ST с основным вариантом` = round(cor(fst, fst_main), 3))
+}))
+print(sensitivity)
+save_table(sensitivity, "tab0_filter_sensitivity")
 
 keep <- which(step3)
 hap  <- hap[, keep]

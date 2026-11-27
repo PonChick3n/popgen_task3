@@ -270,7 +270,8 @@ kappa <- fit_k80$Q[2] / fit_k80$Q[1]          # отношение скорос�
 # Бутстреп: повторное построение дерева по случайным выборкам сайтов.
 # Генератор L'Ecuyer нужен, чтобы параллельные вычисления были воспроизводимыми.
 RNGkind("L'Ecuyer-CMRG"); set.seed(SEED)
-boot_trees <- bootstrap.pml(fit_k80, bs = N_BOOT, optNni = TRUE, multicore = TRUE, mc.cores = 8,
+boot_trees <- bootstrap.pml(fit_k80, bs = N_BOOT, optNni = TRUE, multicore = TRUE,
+                            mc.cores = min(8, parallel::detectCores()),
                             control = pml.control(trace = 0))
 ml_tree <- midpoint(fit_k80$tree)             # корень в середине самого длинного пути
 ml_tree <- plotBS(ml_tree, boot_trees, type = "none")          # подписи узлов = доля повторов с этой кладой
