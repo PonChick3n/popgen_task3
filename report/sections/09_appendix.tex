@@ -1,52 +1,23 @@
-\appendix
-\section*{Приложение А. Программный код и воспроизведение расчётов}
-\addcontentsline{toc}{section}{Приложение А. Программный код и воспроизведение расчётов}
+\section*{Приложение А. Программный код}
+\addcontentsline{toc}{section}{Приложение А. Программный код}
 
-Код на языке R приложен к отчёту отдельными файлами (папка \code{scripts}). Каждый скрипт начинается с описания этапа и списка необходимых пакетов; все шаги снабжены комментариями. Состав скриптов приведён в таблице~\ref{tab:scripts}.
+Код на языке R приложен отдельными файлами (папка \code{scripts}, таблица~\ref{tab:scripts}); каждый скрипт начинается с описания этапа и списка пакетов, все шаги прокомментированы. Запуск из корня проекта: \code{Rscript scripts/00\_install\_packages.R} (один раз), затем \code{Rscript scripts/run\_all.R} (около двух минут). Случайные процедуры запускаются с фиксированным начальным значением генератора. Версии: R~4.6.1, SNPRelate 1.48.0, LEA 3.26.0, vcfR 1.16.0, Biostrings 2.82.0, ape 5.8-1, phangorn 2.12.1, vegan 2.7-8, igraph 2.3.4.
 
 \begin{table}[H]
 \caption{Скрипты анализа и используемые пакеты R}\label{tab:scripts}
-\small
-\begin{tabularx}{\textwidth}{@{}p{4.9cm}YY@{}}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}p{4.6cm}YY@{}}
 \toprule
 Файл & Назначение & Пакеты \\
 \midrule
-\code{00\_install\_packages.R} & Установка всех пакетов & BiocManager \\
-\code{00\_config.R} & Пути, названия и цвета регионов, оформление графиков & data.table, ggplot2 \\
-\code{functions\_popgen.R} & Общие функции: $\FST$, спектр частот, $\theta$, $D$, $H$, складной нож, окна & data.table \\
+\code{00\_config.R}, \code{functions\_popgen.R} & Общие настройки и функции ($\FST$, спектр частот, $\theta$, $D$, $H$, складной нож) & data.table, ggplot2 \\
 \code{01\_qc\_filter.R} & Этап 0: контроль качества, фильтрация SNP & readxl, vcfR, gdsfmt, SNPRelate, patchwork \\
-\code{02\_structure\_kinship.R} & Этап 1: PCA, ADMIXTURE (sNMF), родство, спектр частот & gdsfmt, SNPRelate, LEA, igraph, maps, patchwork \\
-\code{03\_ld\_drift.R} & Этап 2: затухание LD, показатели дрейфа, попарные $\FST$ & gdsfmt, SNPRelate, patchwork \\
-\code{04\_diversity\_selection.R} & Этап 3: $\pi$, $\thW$, $D$, $H$, сканирование $\FST$ и ROD & patchwork \\
-\code{05\_mk\_test.R} & Этап 4: аннотация SNP, тесты MK и HKA, гены-кандидаты & Biostrings \\
-\code{06\_migration\_phylogeny.R} & Этап 5: $f_3$, $f_4$, ABBA-BABA, тест Мантеля, ML-дерево & geosphere, vegan, ape, phangorn, ggrepel, patchwork \\
-\code{run\_all.R} & Последовательный запуск этапов 0--5 & --- \\
-\code{99\_validate\_functions.R} & Проверка формул $\theta$, $D$ и $H$ на симуляциях нейтрального коалесцента (в основной расчёт не входит) & data.table \\
+\code{02\_structure\_kinship.R} & Этап 1: PCA, ADMIXTURE (sNMF), родство & SNPRelate, LEA, igraph, maps \\
+\code{03\_ld\_drift.R} & Этап 2: затухание LD, дрейф, попарные $\FST$ & SNPRelate \\
+\code{04\_diversity\_selection.R} & Этап 3: $\pi$, $\thW$, $D$, $H$, сканы $\FST$ и ROD & patchwork \\
+\code{05\_mk\_test.R} & Этап 4: аннотация SNP, MK, HKA, гены-кандидаты & Biostrings \\
+\code{06\_migration\_phylogeny.R} & Этап 5: $f_3$, $f_4$, ABBA-BABA, Мантель, ML-дерево & geosphere, vegan, ape, phangorn, ggrepel \\
+\code{99\_validate\_functions.R} & Проверка формул на симуляциях (вне основного расчёта) & data.table \\
 \bottomrule
 \end{tabularx}
 \end{table}
-
-\textbf{Порядок запуска} (из корневой папки проекта):
-\begin{enumerate}
-\item \code{Rscript scripts/00\_install\_packages.R} --- установка пакетов (один раз);
-\item \code{Rscript scripts/run\_all.R} --- весь анализ (около двух минут на ноутбуке).
-\end{enumerate}
-
-\textbf{Входные файлы} (папка \code{data}):
-{\small
-\begin{itemize}
-\item \code{chickpea\_142.recode.vcf.gz} --- матрица вариантов;
-\item \code{chickpea\_data.xlsx} --- метаданные образцов;
-\item \code{reference/GCF\_000331145.1\_ASM33114v1\_genomic.gff.gz} --- аннотация генов (NCBI);
-\item \code{reference/GCF\_000331145.1\_ASM33114v1\_genomic.fna.gz} --- геном (NCBI).
-\end{itemize}}
-
-\textbf{Результаты}:
-\begin{itemize}
-\item рисунки --- папка \code{results/figures} (PDF и PNG);
-\item таблицы --- папка \code{results/tables} (CSV);
-\item версии R и пакетов --- файл \code{results/session\_info.txt}.
-\end{itemize}
-Случайные процедуры (перестановки, бутстреп, sNMF) запускаются с фиксированным начальным значением генератора, поэтому результаты воспроизводятся точно.
-
-\textbf{Версии программ}: R 4.6.1; SNPRelate 1.48.0, gdsfmt 1.50.0, LEA 3.26.0, Biostrings 2.82.0 (Bioconductor); vcfR 1.16.0, ape 5.8-1, phangorn 2.12.1, vegan 2.7-8, igraph 2.3.4, geosphere 1.6-8, data.table 1.18.6.1, ggplot2 4.0.4.
