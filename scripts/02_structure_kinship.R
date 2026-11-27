@@ -1,5 +1,5 @@
 # =============================================================================
-# 02_structure_kinship.R — Этап 1. Структура популяции и родство
+# 02_structure_kinship.R - Этап 1. Структура популяции и родство
 #
 # Что делает скрипт:
 #   1. Прореживает SNP по неравновесию по сцеплению (LD pruning).
@@ -21,14 +21,14 @@ source("scripts/00_config.R")
 suppressPackageStartupMessages({
   library(gdsfmt)
   library(SNPRelate)   # LD-прореживание, PCA, IBS
-  library(LEA)         # sNMF — оценка коэффициентов примеси (аналог ADMIXTURE)
+  library(LEA)         # sNMF - оценка коэффициентов примеси (аналог ADMIXTURE)
   library(igraph)      # граф родства
   library(patchwork)
   library(maps)        # контуры стран для карты
 })
 
 dat  <- readRDS(PATH$rds)
-hap  <- dat$hap      # образцы x SNP: 0 — референсный аллель, 1 — альтернативный, NA — пропуск
+hap  <- dat$hap      # образцы x SNP: 0 - референсный аллель, 1 - альтернативный, NA - пропуск
 snp  <- dat$snp
 meta <- dat$meta
 set.seed(SEED)
@@ -153,16 +153,16 @@ save_table(raw_check, "tab1_pca_raw_vs_filtered")
 # =============================================================================
 # 4. ADMIXTURE-анализ (sNMF)
 # =============================================================================
-# Модель та же, что в ADMIXTURE/STRUCTURE: генотип каждого образца — смесь K
-# предковых кластеров, Q[i, k] — доля генома образца i из кластера k.
+# Модель та же, что в ADMIXTURE/STRUCTURE: генотип каждого образца - смесь K
+# предковых кластеров, Q[i, k] - доля генома образца i из кластера k.
 # sNMF оценивает Q методом неотрицательной матричной факторизации и, в отличие
 # от ADMIXTURE, не предполагает равновесия Харди–Вайнберга, что важно для
-# самоопылителя. Выбор K — по кросс-энтропии (аналог CV error в ADMIXTURE).
+# самоопылителя. Выбор K - по кросс-энтропии (аналог CV error в ADMIXTURE).
 snmf_dir <- "results/data/snmf"
 unlink(snmf_dir, recursive = TRUE); dir.create(snmf_dir)
 geno_file <- file.path(snmf_dir, "chickpea.geno")
 geno_lea <- hap[, pruned_ids]
-geno_lea[is.na(geno_lea)] <- 9L                    # 9 — код пропуска в формате .geno
+geno_lea[is.na(geno_lea)] <- 9L                    # 9 - код пропуска в формате .geno
 write.geno(geno_lea, geno_file)
 
 snmf_fit <- snmf(geno_file, K = 1:K_MAX, ploidy = 1, entropy = TRUE, repetitions = SNMF_REPS,
@@ -191,7 +191,7 @@ get_q <- function(k) {
   q
 }
 
-# Порядок образцов на графике: по регионам, внутри региона — по доле первого
+# Порядок образцов на графике: по регионам, внутри региона - по доле первого
 # кластера при K = 2 (чтобы картина была «гладкой»)
 q2 <- get_q(2)
 sample_order <- meta[, .(sample, region, q = q2[, 1])][order(region, q), sample]
@@ -276,14 +276,14 @@ setnames(agreement, c("Компонента", paste0("R², K = ", 2:5)))
 print(agreement)
 save_table(agreement, "tab1_pca_admixture_agreement")
 
-# Сохраняем координаты и Q — пригодятся в презентации и на этапе 5
+# Сохраняем координаты и Q - пригодятся в презентации и на этапе 5
 save_table(cbind(pcs[, .(sample, region, subtype, PC1, PC2, PC3, PC4)], round(q_show, 3)),
            "tab1_sample_pca_q")
 
 # =============================================================================
 # 5. Матрица родства
 # =============================================================================
-# IBS — доля совпадающих аллелей у пары образцов (identity by state).
+# IBS - доля совпадающих аллелей у пары образцов (identity by state).
 ibs <- snpgdsIBS(gds, snp.id = pruned_ids, autosome.only = FALSE, maf = NaN, missing.rate = NaN,
                 num.thread = 2, verbose = FALSE)$ibs
 dimnames(ibs) <- list(meta$sample, meta$sample)
@@ -291,7 +291,7 @@ snpgdsClose(gds)
 
 # Коэффициент родства бета (Weir & Goudet, 2017): насколько пара образцов более
 # схожа, чем средняя пара в выборке:  beta_ij = (IBS_ij - IBS_средн) / (1 - IBS_средн).
-# beta = 0 — «как в среднем», beta = 1 — генетически идентичные линии.
+# beta = 0 - «как в среднем», beta = 1 - генетически идентичные линии.
 off_diag <- upper.tri(ibs)
 ibs_mean <- mean(ibs[off_diag])
 kin <- (ibs - ibs_mean) / (1 - ibs_mean)
@@ -327,7 +327,7 @@ print(kin_region)
 save_table(kin_region, "tab1_kinship_by_region")
 
 # ---- Тепловая карта ----------------------------------------------------------
-# Образцы упорядочены по регионам, внутри региона — иерархической кластеризацией
+# Образцы упорядочены по регионам, внутри региона - иерархической кластеризацией
 heat_order <- unlist(lapply(REGIONS, function(r) {
   s <- meta[region == r, sample]
   s[hclust(as.dist(1 - ibs[s, s]), method = "average")$order]
@@ -360,7 +360,7 @@ save_plot(p_heat + p_kin_hist + plot_layout(widths = c(1.25, 1)) +
           "fig1_kinship_heatmap", width = 10.5, height = 4.8)
 
 # ---- Граф сети родства -------------------------------------------------------
-# Вершины — образцы, ребро соединяет пару с бета >= KIN_EDGE (близкие родственники).
+# Вершины - образцы, ребро соединяет пару с бета >= KIN_EDGE (близкие родственники).
 edges <- pairs[kin >= KIN_EDGE, .(from = meta$sample[i], to = meta$sample[j], weight = kin)]
 net <- graph_from_data_frame(edges, directed = FALSE, vertices = meta[, .(sample, region, subtype)])
 component_sizes <- sort(components(net)$csize, decreasing = TRUE)

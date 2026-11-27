@@ -1,5 +1,5 @@
 # =============================================================================
-# 00_install_packages.R — установка всех пакетов, нужных для анализа
+# 00_install_packages.R - установка всех пакетов, нужных для анализа
 # Запуск: Rscript scripts/00_install_packages.R
 # =============================================================================
 options(repos = c(CRAN = "https://cloud.r-project.org"), Ncpus = 8)
@@ -27,7 +27,7 @@ if (length(new_cran)) install.packages(new_cran)
 bioc_pkgs <- c(
   "gdsfmt",       # формат GDS
   "SNPRelate",    # PCA, родство, LD
-  "LEA",          # sNMF — аналог ADMIXTURE
+  "LEA",          # sNMF - аналог ADMIXTURE
   "Biostrings"    # работа с последовательностями (кодоны для MK-теста)
 )
 new_bioc <- setdiff(bioc_pkgs, rownames(installed.packages()))

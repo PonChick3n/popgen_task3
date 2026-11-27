@@ -1,13 +1,13 @@
 # =============================================================================
-# run_all.R — запуск всего анализа от исходного VCF до таблиц и рисунков
+# run_all.R - запуск всего анализа от исходного VCF до таблиц и рисунков
 #
 # Запуск из корня проекта:  Rscript scripts/run_all.R
 # Перед первым запуском:    Rscript scripts/00_install_packages.R
 #
 # Входные данные (папка data/):
-#   chickpea_142.recode.vcf.gz — матрица вариантов (GBS, 142 образца нута)
-#   chickpea_data.xlsx         — метаданные образцов
-#   reference/*.gff.gz, *.fna.gz — аннотация и геном нута ASM33114v1 (NCBI)
+#   chickpea_142.recode.vcf.gz - матрица вариантов (GBS, 142 образца нута)
+#   chickpea_data.xlsx         - метаданные образцов
+#   reference/*.gff.gz, *.fna.gz - аннотация и геном нута ASM33114v1 (NCBI)
 # Результаты: results/figures (рисунки), results/tables (таблицы CSV)
 # =============================================================================
 
@@ -28,5 +28,5 @@ for (step in steps) {
   message(sprintf("Время: %.1f мин", as.numeric(difftime(Sys.time(), started, units = "mins"))))
 }
 
-# Версии R и пакетов — для воспроизводимости
+# Версии R и пакетов - для воспроизводимости
 writeLines(capture.output(sessionInfo()), "results/session_info.txt")
