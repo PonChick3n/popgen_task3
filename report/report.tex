@@ -1,0 +1,76 @@
+% =============================================================================
+% Отчёт по лабораторному практикуму, дисциплина «Компьютерная биология», задание 3
+% Сборка: tectonic report.tex   (или XeLaTeX / LuaLaTeX в Overleaf)
+% =============================================================================
+\documentclass[a4paper,12pt]{article}
+
+% --- Шрифты и язык (XeLaTeX / LuaLaTeX) ---
+\usepackage{fontspec}
+\setmainfont{Times New Roman}
+\setsansfont{Arial}
+\setmonofont{Courier New}[Scale=0.88]
+\usepackage[english,russian]{babel}
+
+% --- Страница и абзацы ---
+\usepackage[left=30mm,right=15mm,top=20mm,bottom=20mm]{geometry}
+\usepackage{indentfirst}
+\usepackage{setspace}
+\setstretch{1.2}
+\setlength{\parindent}{1.25cm}
+\usepackage{microtype}
+\usepackage[htt]{hyphenat}        % переносы в именах файлов (моноширинный шрифт)
+\emergencystretch=3em             % не допускать выхода строк за поле
+
+% --- Математика, таблицы, рисунки ---
+\usepackage{amsmath,amssymb}
+\usepackage{icomma}              % запятая как десятичный разделитель в формулах
+\usepackage{graphicx}
+\graphicspath{{figures/}}
+\usepackage{booktabs,tabularx,array,multirow,longtable}
+\usepackage{float}
+\usepackage{enumitem}
+\setlist{nosep,leftmargin=1.6cm}
+\usepackage{xcolor}
+
+% Подписи: у рисунков — снизу, у таблиц — сверху
+\usepackage{caption}
+\captionsetup{font=small,labelsep=endash}
+\captionsetup[figure]{name=Рисунок,justification=centering,skip=6pt}
+\captionsetup[table]{name=Таблица,justification=raggedright,singlelinecheck=false,skip=4pt}
+
+\usepackage[hidelinks]{hyperref}
+
+% --- Короткие команды ---
+\newcommand{\FST}{F_{\mathrm{ST}}}
+\newcommand{\thW}{\theta_W}
+\newcommand{\Ne}{N_e}
+\newcommand{\prog}[1]{\textsf{#1}}                 % название программы или пакета
+\newcommand{\code}[1]{\texttt{#1}}                 % имя файла, функции
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{C}{>{\centering\arraybackslash}X}
+
+% Заголовки четырёх обязательных частей каждого этапа
+\newcommand{\partTask}{\subsection{Формулировка задания}}
+\newcommand{\partMethods}{\subsection{Методы, программы и алгоритмы}}
+\newcommand{\partResults}{\subsection{Результаты}}
+\newcommand{\partConclusions}{\subsection{Выводы}}
+
+\begin{document}
+
+\input{title}
+
+\tableofcontents
+\newpage
+
+\input{sections/00_intro}
+\input{sections/01_qc}
+\input{sections/02_structure}
+\input{sections/03_ld}
+\input{sections/04_selection}
+\input{sections/05_mk}
+\input{sections/06_migration}
+\input{sections/07_discussion}
+\input{sections/08_references}
+\input{sections/09_appendix}
+
+\end{document}

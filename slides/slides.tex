@@ -1,0 +1,853 @@
+% =============================================================================
+% Презентация к защите задания 3, дисциплина «Компьютерная биология»
+% Сборка: tectonic slides.tex   (или XeLaTeX / LuaLaTeX в Overleaf)
+% =============================================================================
+\documentclass[aspectratio=169,10pt]{beamer}
+
+\usepackage{fontspec}
+\setsansfont{Arial}
+\setmonofont{Courier New}[Scale=0.9]
+\usepackage[english,russian]{babel}
+\usepackage{amsmath,icomma}
+\usepackage{graphicx,booktabs,tabularx,array}
+\graphicspath{{figures/}}
+
+% --- Оформление: спокойное, без декоративных элементов ---
+\usetheme{default}
+\usefonttheme{professionalfonts}
+\setbeamertemplate{navigation symbols}{}
+\definecolor{accent}{HTML}{0B5394}
+\definecolor{soft}{HTML}{5F6B7A}
+\setbeamercolor{frametitle}{fg=accent}
+\setbeamercolor{title}{fg=accent}
+\setbeamercolor{structure}{fg=accent}
+\setbeamercolor{itemize item}{fg=accent}
+\setbeamerfont{frametitle}{size=\Large,series=\bfseries}
+\setbeamertemplate{itemize items}[circle]
+\setbeamertemplate{footline}{\hfill\color{soft}\scriptsize\insertframenumber\,/\,\inserttotalframenumber\hspace{4mm}\vspace{2mm}}
+\setbeamersize{text margin left=7mm,text margin right=7mm}
+\setlength{\leftmargini}{1.2em}
+\setlength{\tabcolsep}{4pt}
+
+\newcommand{\FST}{F_{\mathrm{ST}}}
+\newcommand{\thW}{\theta_W}
+\newcommand{\Ne}{N_e}
+\newcommand{\stage}[2]{% слайд-разделитель этапа
+  \begin{frame}[plain]\vfill
+  {\color{soft}\large #1}\\[3mm]{\color{accent}\huge\bfseries #2}\vfill\end{frame}}
+\newcommand{\key}[1]{{\color{accent}\bfseries #1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{C}{>{\centering\arraybackslash}X}
+
+\title{Адаптивные селективные сдвиги частот в~популяциях нута и~региональные пути миграции}
+\subtitle{Лабораторный практикум по дисциплине «Компьютерная биология», задание~3}
+\author{Андреев Ярослав \and Герасимов Илья \and Воронцов Александр \and Куценко Артём}
+\institute{СПбПУ Петра Великого, группа 5030102/30401}
+\date{2026}
+
+\begin{document}
+
+\begin{frame}[plain]
+\titlepage
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Цель и данные}
+\begin{columns}[T]
+\column{0.37\textwidth}
+\key{Цель:} отследить региональные пути миграции нута и найти адаптивные сдвиги частот аллелей.
+
+\medskip
+\key{Данные}
+\begin{itemize}
+\item 142 образца, GBS, \textsf{freebayes}
+\item референс CDC Frontier
+\item 6 регионов: MOR, TUR, LEB, ETH, UZB, IND
+\item дези (90) и кабули (52)
+\end{itemize}
+
+\medskip
+\key{Особенность:} нут --- самоопылитель, образец --- гомозиготная линия.
+\column{0.62\textwidth}
+\includegraphics[width=\textwidth]{fig1_map}
+\end{columns}
+\end{frame}
+
+% =============================================================================
+\stage{Подготовительный этап}{Контроль качества и фильтрация SNP}
+
+\begin{frame}{Исходный VCF: 71\,\% генотипов --- ложные гетерозиготы}
+\begin{columns}[T]
+\column{0.60\textwidth}
+\includegraphics[width=\textwidth]{fig0_qc_raw}
+\column{0.38\textwidth}
+\begin{itemize}
+\item 170\,622 сайта, но у 98,7\,\% избыток гетерозигот ($F<0$)
+\item для самоопылителя ожидается $F = S/(2-S)\approx0{,}96$
+\item у «гетерозигот» доля альтернативных ридов чаще всего $\approx0{,}2$ (медиана 0,31), а не 0,5
+\end{itemize}
+\medskip
+\key{Вероятная причина --- паралоги:} риды из похожих копий генома ложатся на одно место референса.
+
+\medskip
+Без фильтрации PC1 коррелирует с глубиной секвенирования ($|r|=0{,}45$).
+\end{columns}
+\end{frame}
+
+\begin{frame}{Правило фильтрации и его проверка}
+\begin{columns}[T]
+\column{0.5\textwidth}
+\key{Фильтр}
+\begin{enumerate}
+\item $\mathrm{QUAL}\ge30$
+\item гетерозигота $\rightarrow$ пропуск; линия = гаплотип 0/1
+\item генотип известен у $\ge70\,\%$ образцов
+\item встречаются обе гомозиготы
+\end{enumerate}
+\medskip
+\small
+\begin{tabularx}{\textwidth}{@{}Yr@{}}
+\toprule
+Шаг & Сайтов \\
+\midrule
+Исходный VCF & 170\,622 \\
+$\mathrm{QUAL}\ge30$ & 160\,092 \\
+Доля генотипов $\ge70\,\%$ & 13\,530 \\
+\textbf{Полный набор} (оба аллеля) & \textbf{1\,506} \\
+\textbf{Структурный набор} ($\mathrm{MAF}\ge0{,}05$) & \textbf{836} \\
+\bottomrule
+\end{tabularx}
+\column{0.47\textwidth}
+\key{Проверка на 89 парах тесно сцепленных SNP}
+
+\smallskip
+\small
+\begin{tabularx}{\textwidth}{@{}lCC@{}}
+\toprule
+Генотип в VCF & Сосед: реф. аллель & Сосед: альт. аллель \\
+\midrule
+0/0 & 99,9\,\% & 0,1\,\% \\
+1/1 & 0,2\,\% & 99,8\,\% \\
+0/1 & 83,6\,\% & 16,4\,\% \\
+\bottomrule
+\end{tabularx}
+
+\medskip
+\normalsize
+Гомозиготам можно доверять; гетерозиготу нельзя приписать ни одному аллелю $\Rightarrow$ пропуск.
+
+\medskip
+{\color{soft}\small В опубликованной работе по нуту ВИР после фильтрации осталось 2\,579 SNP --- тот же порядок.}
+\end{columns}
+\end{frame}
+
+% =============================================================================
+\stage{Этап 1}{Структура популяции и родство}
+
+\begin{frame}{Этап 1. Задание и методы}
+\key{Задание}
+\begin{itemize}
+\item выполнить PCA и ADMIXTURE
+\item рассчитать матрицу родства и оценить, было ли «бутылочное горлышко»
+\end{itemize}
+\medskip
+\key{Методы}
+\begin{itemize}
+\item прореживание по сцеплению: $|r|\le0{,}5$ в окне 500~т.п.н. $\Rightarrow$ 382 SNP (\textsf{SNPRelate})
+\item PCA: \texttt{snpgdsPCA}; связь с регионом --- $R^2$ дисперсионного анализа
+\item ADMIXTURE: алгоритм sNMF (\textsf{LEA}), $K=1\ldots8$, 20 запусков, выбор $K$ по кросс-энтропии\\
+{\color{soft}\small та же модель долей предков $Q$, но без допущения равновесия Харди---Вайнберга}
+\item родство: IBS и коэффициент $\beta_{ij} = (\mathrm{IBS}_{ij}-\overline{\mathrm{IBS}})/(1-\overline{\mathrm{IBS}})$ (Weir, Goudet 2017)
+\item граф родства: \textsf{igraph}, ребро при $\beta\ge0{,}5$
+\item «горлышко»: спектр частот аллелей против нейтрального ожидания
+\end{itemize}
+\end{frame}
+
+\begin{frame}{PCA: структура географическая}
+\centering
+\includegraphics[width=0.95\textwidth]{fig1_pca}
+
+\medskip
+\begin{columns}[T]
+\column{0.5\textwidth}
+\begin{itemize}
+\item PC1 (9,5\,\%): Эфиопия отделена от всех; регион объясняет 56\,\% дисперсии ($p=10^{-22}$)
+\item PC3 (4,4\,\%): восток (UZB, IND) против Леванта и Эфиопии; $R^2=0{,}61$
+\end{itemize}
+\column{0.46\textwidth}
+\begin{itemize}
+\item PC2 (6,3\,\%): группа кабули из разных регионов
+\item тип семян объясняет меньше, чем регион ($R^2=0{,}20$ для PC1)
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\begin{frame}{ADMIXTURE: четыре кластера}
+\begin{columns}[T]
+\column{0.63\textwidth}
+\includegraphics[width=\textwidth]{fig1_admixture}
+\column{0.35\textwidth}
+\small
+Кросс-энтропия быстро падает до $K=4$, затем снижение замедляется (формальный минимум при $K=7$).
+
+\medskip
+\key{$K=4$:}
+\begin{itemize}
+\item \textbf{западный} --- LEB 0,80; MOR 0,50
+\item \textbf{эфиопский} --- ETH 1,00
+\item \textbf{восточный} --- UZB 0,72; IND 0,67
+\item кластер кабули без привязки к региону
+\end{itemize}
+\medskip
+В TUR представлены все четыре (0,18--0,36).
+\end{columns}
+\end{frame}
+
+\begin{frame}{PCA и ADMIXTURE согласованы}
+\begin{columns}[T]
+\column{0.45\textwidth}
+\includegraphics[width=\textwidth]{fig1_pca_admixture}
+\column{0.52\textwidth}
+\small
+Доля дисперсии компонент, объясняемая $Q$ ($R^2$):
+
+\smallskip
+\begin{tabularx}{\textwidth}{@{}lCCCC@{}}
+\toprule
+ & $K=2$ & $K=3$ & $K=4$ & $K=5$ \\
+\midrule
+PC1 & 0,87 & 0,90 & 0,89 & 0,94 \\
+PC2 & 0,00 & 0,68 & 0,92 & 0,93 \\
+PC3 & 0,01 & 0,15 & 0,80 & 0,83 \\
+\bottomrule
+\end{tabularx}
+
+\medskip
+\normalsize
+\key{Распределение образцов по популяциям}
+\begin{itemize}
+\item ETH --- самостоятельная однородная популяция
+\item UZB + IND --- общий восточный генофонд
+\item MOR + TUR + LEB --- западный; TUR смешанная
+\item кластер связан с регионом ($\chi^2$, $p\le10^{-4}$)
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Матрица родства}
+\begin{columns}[T]
+\column{0.60\textwidth}
+\includegraphics[width=\textwidth]{fig1_kinship_heatmap}
+\column{0.38\textwidth}
+\small
+\begin{tabularx}{\textwidth}{@{}lCC@{}}
+\toprule
+Пары & IBS & $\beta$ \\
+\midrule
+внутри MOR & 0,71 & 0,06 \\
+внутри TUR & 0,70 & 0,00 \\
+внутри LEB & 0,73 & 0,11 \\
+\textbf{внутри ETH} & \textbf{0,91} & \textbf{0,69} \\
+внутри UZB & 0,73 & 0,12 \\
+внутри IND & 0,74 & 0,12 \\
+между регионами & 0,69 & $-0{,}03$\\
+\bottomrule
+\end{tabularx}
+
+\medskip
+\normalsize
+Все 190 пар эфиопских образцов --- близкие родственники ($\beta\ge0{,}5$).
+\end{columns}
+\end{frame}
+
+\begin{frame}{Граф сети родства}
+\begin{columns}[T]
+\column{0.55\textwidth}
+\centering
+\includegraphics[width=\textwidth]{fig1_kinship_network}
+\column{0.42\textwidth}
+Ребро --- пара с $\beta\ge0{,}5$.
+
+\medskip
+\begin{itemize}
+\item 306 рёбер
+\item 82\,\% --- внутри одного региона (при случайном соединении --- 17\,\%)
+\item ассортативность по региону 0,69
+\item Эфиопия --- одна плотная компонента
+\item в остальных регионах --- группы по 2--9 образцов
+\item 43 образца без близких родственников
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Было ли «бутылочное горлышко»?}
+\begin{columns}[T]
+\column{0.50\textwidth}
+\includegraphics[width=\textwidth]{fig1_sfs}
+
+\smallskip
+{\color{soft}\small Дикого предка в выборке нет --- прямое сравнение невозможно, оцениваем по косвенным следам. У каждого следа есть и другое объяснение (подразделённость, самоопыление).}
+\column{0.47\textwidth}
+\key{Три согласованных признака}
+\begin{enumerate}
+\item спектр частот смещён к средним частотам: аллелей с частотой 5--20\,\% в 1,5 раза меньше ожидаемого (274 против 420); $D$ Таджимы в TUR $+0{,}68$ ($p=0{,}024$)
+\item LD затухает вдвое лишь на $\sim$5~млн~п.н.
+\item линии с разных континентов совпадают по 69\,\% аллелей
+\end{enumerate}
+\medskip
+\key{Второе, региональное «горлышко»} --- Эфиопия: разнообразие вчетверо ниже, чем в Турции.
+\end{columns}
+\end{frame}
+
+\begin{frame}{Этап 1. Выводы}
+\begin{enumerate}
+\item Структура географическая: регион объясняет 56--61\,\% дисперсии PC1 и PC3.
+\item Четыре кластера: западный, эфиопский, восточный и кластер кабули без привязки к региону.
+\item PCA и ADMIXTURE согласованы: $Q$ при $K=4$ объясняет 80--92\,\% дисперсии PC1--PC3.
+\item Деление на шесть регионов оправдано полностью для ETH и частично для остальных.
+\item Родство сосредоточено внутри регионов; эфиопские линии близкородственны ($\beta=0{,}69$).
+\item Данные согласуются с «бутылочным горлышком» одомашнивания; надёжно видно второе сужение --- при заселении Эфиопии.
+\end{enumerate}
+\end{frame}
+
+% =============================================================================
+\stage{Этап 2}{Затухание LD и генетический дрейф}
+
+\begin{frame}{Этап 2. Задание и методы}
+\key{Задание}
+\begin{itemize}
+\item рассчитать общехромосомное затухание $r^2$ в региональных популяциях
+\item количественно оценить признаки дрейфа в субпопуляциях
+\end{itemize}
+\medskip
+\key{Методы}
+\begin{itemize}
+\item $r^2$ между всеми парами SNP хромосомы: \texttt{snpgdsLDMat} (\textsf{SNPRelate}); $\mathrm{MAF}\ge0{,}1$ внутри региона
+\item кривая затухания: $r^2(d) = r^2_{\text{фон}} + (r^2_0 - r^2_{\text{фон}})\,e^{-d/\lambda}$, полузатухание $d_{1/2}=\lambda\ln2$\\
+{\color{soft}\small фон --- $r^2$ между SNP разных хромосом; поправка на выборку $r^2-1/(n-1)$}
+\item дрейф: $H_e$, доля полиморфных SNP и приватные аллели при равной выборке $n=12$
+\item доля утраченного разнообразия $F_i = 1 - H_i/H_B$ (ДИ --- блочный бутстреп); «возраст дрейфа» $t/(2\Ne)=-\ln(1-F_i)$
+\item $\Ne$ по LD несцепленных локусов: $E[r^2]=1/(1+4\Ne c^*)$, $c^*=c(1-F)$ при самоопылении
+\item попарные $\FST$ (оценка Хадсона), ошибки --- блочный складной нож
+\end{itemize}
+\end{frame}
+
+\begin{frame}{LD затухает на миллионах пар нуклеотидов}
+\begin{columns}[T]
+\column{0.62\textwidth}
+\includegraphics[width=\textwidth]{fig2_ld_decay}
+\column{0.36\textwidth}
+\small
+\begin{tabularx}{\textwidth}{@{}lCC@{}}
+\toprule
+Регион & $r^2$ между хромосомами & $d_{1/2}$, млн п.н. \\
+\midrule
+MOR & 0,106 & 5,3 \\
+TUR & 0,093 & 5,4 \\
+LEB & 0,106 & 6,7 \\
+ETH & 0,073 & 1,6 \\
+UZB & 0,096 & 4,7 \\
+IND & 0,155 & 4,9 \\
+\bottomrule
+\end{tabularx}
+
+\medskip
+\normalsize
+Внутри GBS-фрагмента $r^2\approx0{,}8$; до 2--5~млн~п.н. --- 0,5--0,7.
+\end{columns}
+\end{frame}
+
+\begin{frame}{Почему сцепление такое протяжённое}
+\begin{columns}[T]
+\column{0.52\textwidth}
+\includegraphics[width=\textwidth]{fig2_ld_decay_regions}
+\column{0.45\textwidth}
+\begin{itemize}
+\item \key{Самоопыление:} эффективная рекомбинация ниже в $1/(1-F)\approx25$ раз
+\item \key{Блоки гаплотипов:} много SNP в двух участках --- Ca4 (25--40~млн~п.н.) и Ca1 (30--40~млн~п.н.)
+\item \key{Смешение кластеров} внутри регионов создаёт LD даже между хромосомами
+\end{itemize}
+\medskip
+{\color{soft}\small Оценка для ETH наименее надёжна: 171 SNP, 1\,613 пар против 23--53 тысяч в других регионах.}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Дрейф количественно различается между регионами}
+\centering
+\includegraphics[width=0.92\textwidth]{fig2_drift}
+
+\small
+\begin{tabularx}{0.92\textwidth}{@{}lCCCCCC@{}}
+\toprule
+ & MOR & TUR & LEB & ETH & UZB & IND \\
+\midrule
+$H_e$ & 0,205 & \textbf{0,220} & 0,164 & \textbf{0,056} & 0,184 & 0,188 \\
+Приватные аллели & 55 & 57 & 44 & 38 & 72 & 51 \\
+$F_i$ & 0,08 & 0,01 & 0,26 & \textbf{0,73} & 0,18 & 0,15 \\
+ДИ для $F_i$ & {\footnotesize 0,01--0,17} & {\footnotesize $-0{,}05$--0,09} & {\footnotesize 0,07--0,40} & {\footnotesize 0,61--0,83} & {\footnotesize 0,07--0,25} & {\footnotesize 0,10--0,20} \\
+$\Ne$ по LD & 367 & 282 & 400 & --- & 546 & 134 \\
+\bottomrule
+\end{tabularx}
+\end{frame}
+
+\begin{frame}{Дифференциация регионов и выводы этапа 2}
+\begin{columns}[T]
+\column{0.40\textwidth}
+\includegraphics[width=\textwidth]{fig2_fst_matrix}
+
+\small MOR--TUR и UZB--IND: 0,02; запад---восток и TUR--LEB: 0,09--0,23; Эфиопия: 0,37--0,59.
+\column{0.57\textwidth}
+\key{Выводы}
+\begin{enumerate}
+\item LD затухает на расстояниях порядка миллионов п.н. ($d_{1/2}\approx5$~млн) --- следствие самоопыления и недавнего общего происхождения.
+\item Турция дрейфа не испытала ($F_i\approx0$); Средиземноморье --- слабо; Индия, Средняя Азия, Левант --- умеренно (между собой неразличимы); Эфиопия --- очень сильно ($F_i=0{,}73$).
+\item Эфиопия прошла через эффект основателя, но сейчас однородна: LD между хромосомами нет.
+\item $\FST$ согласуется с тремя генофондами; чётко обособлен только эфиопский.
+\end{enumerate}
+\end{columns}
+\end{frame}
+
+% =============================================================================
+\stage{Этап 3}{Сканирование нейтральности и отбора}
+
+\begin{frame}{Этап 3. Задание и методы}
+\key{Задание}
+\begin{itemize}
+\item рассчитать в окнах $\pi$, $\thW$ Уоттерсона и $D$ Таджимы
+\item выполнить $H$-тест Фэя и Ву (предковые аллели --- основные аллели TUR)
+\item сканирование $\FST$ и ROD для поиска региональных локусов отбора
+\end{itemize}
+\medskip
+\key{Методы}
+\begin{itemize}
+\item все регионы приведены к выборке $n=12$ линий гипергеометрической проекцией спектра частот
+\item $\thW = S/a_1$;\quad $\pi=\sum\frac{2i(n-i)}{n(n-1)}\xi_i$;\quad $\theta_H=\sum\frac{2i^2}{n(n-1)}\xi_i$
+\item $D = (\pi-\thW)/\sqrt{\mathrm{Var}}$;\quad $H=\pi-\theta_H$ (нормировка по Zeng et al. 2006)
+\item $\mathrm{ROD}=1-\pi_{\text{регион}}/\pi_{\mathrm{TUR}}$;\quad $\FST$ --- оценка Хадсона, каждый регион против TUR
+\item окна 5~млн~п.н., шаг 2,5~млн~п.н.; значимость по геному --- блочный складной нож
+\item окно-кандидат: $\FST$ в верхних 5\,\% \textbf{и} ROD в верхних 25\,\% окон региона
+\end{itemize}
+\end{frame}
+
+\begin{frame}{$\pi$ и $\thW$ вдоль хромосом}
+\centering
+\includegraphics[width=0.88\textwidth]{fig3_pi_theta}
+
+\begin{itemize}
+\item разнообразие: TUR $>$ MOR $>$ IND $\approx$ UZB $>$ LEB $\gg$ ETH (в Эфиопии $\pi$ примерно вчетверо ниже, чем в Турции)
+\item два участка высокого разнообразия: Ca4 (25--40~млн~п.н.) и Ca1 (30--40~млн~п.н.)
+\end{itemize}
+\end{frame}
+
+\begin{frame}{$D$ Таджимы и $H$ Фэя и Ву}
+\begin{columns}[T]
+\column{0.60\textwidth}
+\includegraphics[width=\textwidth]{fig3_tajima_fay_wu}
+\column{0.38\textwidth}
+\small
+\begin{tabularx}{\textwidth}{@{}lCCC@{}}
+\toprule
+ & $D$ & $p$ & $H$ норм. \\
+\midrule
+MOR & $+0{,}54$ & 0,057 & $+0{,}39$ \\
+TUR & $+0{,}68$ & 0,024 & --- \\
+LEB & $-0{,}13$ & 0,71 & $-0{,}27$ \\
+ETH & $-0{,}40$ & 0,003 & $-0{,}40$ \\
+UZB & $+0{,}08$ & 0,70 & $+0{,}39$ \\
+IND & $+0{,}26$ & 0,20 & $+0{,}10$ \\
+\bottomrule
+\end{tabularx}
+
+\medskip
+\begin{itemize}
+\item TUR, MOR: $D>0$ --- «горлышко» и смешение
+\item ETH: $D<0$ --- рост после основания
+\item по геному $H$ отбора не показывает
+\item локально: LEB, Ca4 --- $D=-1{,}7$, $H=-4{,}5$
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Сканирование $\FST$ относительно TUR}
+\centering
+\includegraphics[height=0.74\textheight]{fig3_fst_scan}
+
+\small Серые точки --- SNP, линия --- окна 5~млн~п.н., пунктир --- верхние 5\,\% окон, красные точки --- окна-кандидаты.
+\end{frame}
+
+\begin{frame}{Сканирование ROD и участки-кандидаты}
+\begin{columns}[T]
+\column{0.50\textwidth}
+\includegraphics[width=\textwidth]{fig3_rod_scan}
+\column{0.48\textwidth}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}llCCCC@{}}
+\toprule
+ & Участок, млн п.н. & SNP & $\FST$ & ROD & $H$ \\
+\midrule
+\textbf{LEB} & \textbf{Ca4: 25,0--37,5} & \textbf{222} & \textbf{0,33} & \textbf{0,69} & $\mathbf{-4{,}46}$ \\
+LEB & Ca6: 10,0--15,0 & 20 & 0,23 & 0,67 & $+0{,}36$ \\
+UZB & Ca4: 32,5--37,5 & 76 & 0,21 & 0,45 & $+0{,}71$ \\
+UZB & Ca6: 47,5--52,5 & 7 & 0,29 & 0,69 & --- \\
+UZB & Ca7: 17,5--22,5 & 13 & 0,27 & 0,59 & --- \\
+IND & Ca4: 7,5--12,5 & 16 & 0,27 & 0,58 & $-1{,}58$ \\
+MOR & Ca5: 15,0--20,0 & 15 & 0,12 & 0,58 & --- \\
+MOR & Ca7: 12,5--17,5 & 12 & 0,32 & 0,23 & --- \\
+ETH & Ca1: 15,0--20,0 & 5 & 0,75 & 1,00 & --- \\
+ETH & Ca6: 22,5--27,5 & 15 & 0,70 & 1,00 & --- \\
+ETH & Ca8: 5,0--10,0 & 6 & 0,72 & 1,00 & --- \\
+\bottomrule
+\end{tabularx}
+
+\medskip
+\small
+Наиболее убедителен один участок: \key{Ca4 в Леванте} --- совпадают $\FST$, ROD, $D$ и $H$ (при этом $H$ и $\FST$ не независимы).
+\end{columns}
+\end{frame}
+
+\begin{frame}{Этап 3. Выводы}
+\begin{enumerate}
+\item Разнообразие убывает от Турции к периферии ареала; в Эфиопии оно ниже примерно вчетверо.
+\item $D$ Таджимы положителен в Турции ($p=0{,}024$) и отрицателен в Эфиопии ($p=0{,}003$).
+\item Разнообразие распределено неравномерно: Ca4 и Ca1 несут длинные альтернативные гаплотипы.
+\item По геному $H$-тест отбора не выявляет; локальные сигналы --- Ca4 в Леванте и Эфиопии.
+\item Из 11 участков-кандидатов наиболее убедителен один: \key{Ca4, 25,0--37,5~млн~п.н., Левант}\\
+($\FST=0{,}33$ против 0,108 по геному; ROD~$=0{,}69$; $D=-1{,}73$; $H=-4{,}46$).
+\item В Турции, Средиземноморье и Индии тот же участок несёт два гаплотипа с промежуточной частотой ($D$ до $+2{,}2$) --- значит, в Леванте произошёл региональный сдвиг частот.
+\end{enumerate}
+\end{frame}
+
+% =============================================================================
+\stage{Этап 4}{Поиск генов, испытавших адаптацию}
+
+\begin{frame}{Этап 4. Задание и методы}
+\key{Задание:} тест Макдональда---Крейтмана (MK) для SNP в кодирующих областях в дифференцированных географических группах. Дополнительно --- тест HKA.
+
+\medskip
+\key{Методы}
+\begin{itemize}
+\item аннотация генов и геном сборки ASM33114v1 (NCBI); для каждого SNP в CDS --- кодон и аминокислота до и после замены (\textsf{Biostrings})
+\item \key{MK:} таблица $2\times2$ --- несинонимичные и синонимичные замены среди различий между группами ($D_n$, $D_s$) и полиморфизмов внутри ($P_n$, $P_s$); критерий Фишера
+\item различие между группами: разница частот $\ge0{,}8$ (почти фиксированное)
+\item индексы: $\mathrm{NI}=(P_n/P_s)/(D_n/D_s)$;\quad $\mathrm{DoS}=\frac{D_n}{D_n+D_s}-\frac{P_n}{P_n+P_s}$
+\item \key{HKA:} согласованы ли полиморфизм в регионе и дивергенция от TUR на 8 хромосомах ($\chi^2$, 7 ст. св.)
+\item HKA-подобный тест для участков-кандидатов: $S/D$ в участке против всех окон той же ширины по геному
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Кодирующих SNP мало; тест MK не значим}
+\begin{columns}[T]
+\column{0.34\textwidth}
+\small
+\begin{tabular}{@{}lr@{}}
+\toprule
+Категория SNP & Число \\
+\midrule
+CDS, несинонимичные & 29 \\
+CDS, синонимичные & 16 \\
+Интрон или UTR & 71 \\
+Межгенные & 1\,390 \\
+\bottomrule
+\end{tabular}
+
+\medskip
+\normalsize
+В CDS --- 45 из 1\,506 SNP (3\,\%).
+\column{0.63\textwidth}
+\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Пара & $\FST$ & $D_n$ & $D_s$ & $P_n$ & $P_s$ & $p$ \\
+\midrule
+LEB -- ETH & 0,59 & 4 & 0 & 17 & 11 & 0,27 \\
+ETH -- UZB & 0,46 & 4 & 0 & 16 & 10 & 0,27 \\
+ETH -- IND & 0,37 & 2 & 0 & 19 & 12 & 0,52 \\
+LEB -- IND & 0,23 & 1 & 0 & 22 & 12 & 1,00 \\
+остальные 11 пар & 0,02--0,46 & 0 & 0 & 21--25 & 10--13 & 1,00 \\
+\bottomrule
+\end{tabular}
+
+\medskip
+\normalsize
+\begin{itemize}
+\item ни один тест не значим ($p\ge0{,}27$)
+\item за различиями стоят 5 SNP, все несинонимичные ($\mathrm{DoS}\approx+0{,}4$) --- направление «в сторону адаптации», но сайтов слишком мало, и 3 из 5 --- один блок на Ca4
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\begin{frame}{HKA и гены-кандидаты}
+\begin{columns}[T]
+\column{0.42\textwidth}
+\key{HKA}
+\begin{itemize}
+\item классический, 8 хромосом: $p\ge0{,}61$ во всех регионах
+\item HKA-подобный, участок Ca4 в Леванте: $S/D=1{,}70$ против 2,34 по геному, $p=0{,}040$\\
+{\color{soft}\small с поправкой на 11 сравнений незначимо}
+\end{itemize}
+\medskip
+\includegraphics[width=\textwidth]{fig4_hka}
+\column{0.56\textwidth}
+\key{Несинонимичные SNP с наибольшим различием частот}
+
+\smallskip
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}llCCC@{}}
+\toprule
+SNP, ген & Замена & LEB & TUR & ETH \\
+\midrule
+Ca4:30029202, LOC113786243$^{*}$ & R366K & 0,88 & 0,50 & 0,00 \\
+Ca4:29869234, LOC101506742$^{*}$ & N369D & 0,89 & 0,37 & 0,00 \\
+Ca4:30029421, LOC113786243$^{*}$ & P439H & 0,88 & 0,54 & 0,00 \\
+Ca3:27845624, LOC101498915 & P1793L & 0,83 & 0,76 & 0,00 \\
+Ca7:18364698, LOC101488240 & A9T & 0,08 & 0,27 & 0,00 \\
+\bottomrule
+\end{tabularx}
+
+\smallskip
+$^{*}$ внутри участка-кандидата LEB на Ca4
+
+\medskip
+\small
+Три из пяти --- в двух близких генах на Ca4 ($\sim$30~млн~п.н.). Функция генов не охарактеризована.
+\end{columns}
+\end{frame}
+
+\begin{frame}{Этап 4. Выводы}
+\begin{enumerate}
+\item В кодирующие области попали 45 из 1\,506 SNP: 29 несинонимичных и 16 синонимичных.
+\item Тест MK не отвергает нейтральность ни для одной пары групп ($p\ge0{,}27$).
+\item Все 5 SNP с почти фиксированными различиями между обособленными группами несинонимичны --- это согласуется с адаптацией, но не доказывает её.
+\item Классический HKA не значим; HKA-подобный тест поддерживает участок Ca4 в Леванте только номинально ($p=0{,}040$).
+\item Гены-кандидаты: \key{LOC113786243 и LOC101506742} (Ca4, $\sim$30~млн~п.н.).
+\item Главное ограничение этапа --- мощность: надёжных кодирующих SNP слишком мало.
+\end{enumerate}
+\end{frame}
+
+% =============================================================================
+\stage{Этап 5}{Миграция и филогения}
+
+\begin{frame}{Этап 5. Задание и методы}
+\key{Задание}
+\begin{itemize}
+\item тесты $F_4$ и ABBA-BABA (статистика $D$) на интрогрессию; дополнительно $F_3$
+\item тест Мантеля на изоляцию расстоянием
+\item дерево максимального правдоподобия с двухпараметрической моделью Кимуры
+\end{itemize}
+\medskip
+\key{Методы}
+\begin{itemize}
+\item $f_3(C;A,B)=E[(c-a)(c-b)]$ --- $f_3<0$ доказывает смешанное происхождение $C$
+\item $f_4(A,B;C,D)=E[(a-b)(c-d)]$ --- равно нулю для дерева $((A,B),(C,D))$
+\item $D=\dfrac{\sum(\text{ABBA}-\text{BABA})}{\sum(\text{ABBA}+\text{BABA})}$; предковый аллель --- преобладающий в TUR
+\item значимость: блочный складной нож (72 блока по 5~млн~п.н.), порог $|Z|>3$
+\item тест Мантеля: $1-\mathrm{IBS}$ против расстояния по дуге большого круга, 9\,999 перестановок (\textsf{vegan})
+\item дерево: модель K80, оптимизация топологии NNI, 200 бутстреп-повторов (\textsf{phangorn}, \textsf{ape})
+\end{itemize}
+\end{frame}
+
+\begin{frame}{$f_3$ и $f_4$: дерево с одним исключением}
+\begin{columns}[T]
+\column{0.36\textwidth}
+\key{$f_3$: формальной примеси нет}
+
+\smallskip
+\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+$f_3(C;A,B)$ & $Z$ & $p$ \\
+\midrule
+IND; ETH, UZB & $-2{,}37$ & 0,009 \\
+MOR; LEB, IND & $-1{,}94$ & 0,026 \\
+TUR; LEB, ETH & $-1{,}32$ & 0,094 \\
+ETH; LEB, UZB & $+3{,}21$ & 1,00 \\
+\bottomrule
+\end{tabular}
+
+\medskip
+\normalsize
+Порог $Z<-3$ не достигнут. Для ETH все $f_3>0$ --- сильный дрейф.
+\column{0.61\textwidth}
+\key{$f_4$: запад | восток; Эфиопия ближе к Индии?}
+
+\smallskip
+\footnotesize
+\begin{tabular}{@{}lccl@{}}
+\toprule
+$f_4(A,B;C,D)$ & $Z$ & $p$ & Вывод \\
+\midrule
+MOR, TUR; UZB, IND & $-1{,}28$ & 0,20 & дерево \\
+MOR, LEB; UZB, IND & $-1{,}70$ & 0,088 & дерево \\
+TUR, LEB; UZB, IND & $-0{,}89$ & 0,38 & дерево \\
+\textbf{TUR, ETH; UZB, IND} & $\mathbf{+3{,}24}$ & 0,0012 & ETH ближе к IND \\
+MOR, ETH; UZB, IND & $+2{,}58$ & 0,0098 & та же тенденция \\
+\textbf{TUR, ETH; LEB, IND} & $\mathbf{+3{,}30}$ & 0,0010 & ETH ближе к IND \\
+\bottomrule
+\end{tabular}
+
+\medskip
+\normalsize
+Дерево, где Эфиопия равноудалена от IND и UZB, отвергается; с поправкой на 45 тестов $p\approx0{,}05$. Тот же знак дал бы обмен TUR---UZB.
+\end{columns}
+\end{frame}
+
+\begin{frame}{ABBA-BABA: значимый $D$ --- следствие поляризации по TUR}
+\centering
+\small
+\begin{tabular}{@{}lllccccc@{}}
+\toprule
+$P_1$ & $P_2$ & $P_3$ & $D$ & $Z$ & $p$ & & контроль: $Z$ для $f_4(P_1,P_2;\mathrm{TUR},P_3)$ \\
+\midrule
+UZB & IND & MOR & 0,139 & 6,05 & $1{,}5\cdot10^{-9}$ & & $+1{,}28$ \\
+UZB & ETH & MOR & 0,342 & 4,67 & $3{,}0\cdot10^{-6}$ & & $0{,}00$ \\
+IND & ETH & MOR & 0,264 & 3,18 & 0,0015 & & $-0{,}43$ \\
+\midrule
+\multicolumn{3}{@{}l}{остальные 7 троек} & 0,04--0,18 & $<1{,}4$ & $>0{,}18$ & & $|Z|<1{,}7$ \\
+\bottomrule
+\end{tabular}
+
+\medskip
+\normalsize
+\begin{columns}[T]
+\column{0.46\textwidth}
+\key{Формальное прочтение}
+
+Средиземноморье разделяет больше производных аллелей с Индией и Эфиопией, чем со Средней Азией.
+
+\medskip
+Корректная проверка требует настоящей внешней группы --- \textit{C.~reticulatum}.
+\column{0.50\textwidth}
+\key{Почему это не интрогрессия}
+\begin{itemize}
+\item TUR --- не внешняя группа, а центр того же генофонда
+\item «производный» аллель = редкий в TUR: близкие к TUR популяции выглядят «более предковыми»
+\item в контрольном тесте, где TUR --- обычная популяция, сигнал исчезает ($|Z|\le1{,}3$)
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Тест Мантеля: изоляция расстоянием достоверна, но слаба}
+\begin{columns}[T]
+\column{0.66\textwidth}
+\includegraphics[width=\textwidth]{fig5_mantel}
+\column{0.32\textwidth}
+\footnotesize
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Набор & $r$ & $p$ \\
+\midrule
+Все образцы & 0,163 & $\le0{,}0001$ \\
+Без Эфиопии & 0,157 & $\le0{,}0001$ \\
+Только TUR & 0,214 & 0,0008 \\
+6 регионов & 0,004 & 0,46 \\
+5 регионов без ETH & 0,379 & 0,11 \\
+\bottomrule
+\end{tabular}
+
+\medskip
+\normalsize
+Расстояние объясняет около 3\,\% различий между образцами.
+
+\medskip
+Между регионами различия определяет история расселения, а не расстояние.
+\end{columns}
+\end{frame}
+
+\begin{frame}{Дерево максимального правдоподобия (K80)}
+\begin{columns}[T]
+\column{0.50\textwidth}
+\centering
+\includegraphics[height=0.82\textheight]{fig5_ml_tree}
+\column{0.47\textwidth}
+\begin{itemize}
+\item 142 образца, 1\,506 SNP; $\kappa=3{,}73$ (Ts/Tv = 1,75)
+\item K80 лучше модели Джукса---Кантора: $\Delta\mathrm{AIC}=3\,619$
+\item \key{монофилетична только Эфиопия} (20 из 20, бутстреп 65\,\%)
+\item ближайшие соседи эфиопской клады --- два индийских образца
+\item UZB и IND перемешаны
+\item турецкие образцы --- почти в каждой крупной ветви
+\item поддержку $\ge70\,\%$ имеет четверть узлов
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Этап 5. Выводы}
+\begin{enumerate}
+\item $f_3$ не даёт формального доказательства примеси; ближе всего к значимости Индия как смесь линий, родственных Эфиопии и Средней Азии ($Z=-2{,}4$).
+\item $f_4$ согласуется с западной и восточной ветвями; есть пограничное указание на связь Эфиопии с Индией ($Z=3{,}2$; с поправкой $p\approx0{,}05$).
+\item Статистика $D$ формально значима в трёх тройках, но сигнал создаётся поляризацией по TUR и исчезает в контрольном тесте $f_4$.
+\item Изоляция расстоянием достоверна, но слаба: $r=0{,}16$, $p\le10^{-4}$.
+\item На дереве K80 монофилетична только Эфиопия; турецкие образцы рассеяны по всему дереву --- как и ожидается для центра происхождения.
+\end{enumerate}
+\end{frame}
+
+% =============================================================================
+\stage{Итоги}{Обсуждение и заключение}
+
+\begin{frame}{Пути миграции нута по совокупности тестов}
+\begin{columns}[T]
+\column{0.58\textwidth}
+\small
+\begin{tabular}{@{}lcccl@{}}
+\toprule
+ & $H_e$ & $F_i$ & $\FST$ к TUR & Вывод \\
+\midrule
+TUR & 0,220 & 0,01 & --- & центр происхождения \\
+MOR & 0,205 & 0,08 & 0,022 & почти как TUR \\
+LEB & 0,164 & 0,26 & 0,108 & обособлен; отбор на Ca4 \\
+UZB & 0,184 & 0,18 & 0,087 & восточный генофонд \\
+IND & 0,188 & 0,15 & 0,097 & восточный генофонд \\
+ETH & 0,056 & 0,73 & 0,418 & эффект основателя \\
+\bottomrule
+\end{tabular}
+
+\medskip
+\normalsize
+\begin{itemize}
+\item \key{На запад:} Турция $\rightarrow$ Средиземноморье, Левант
+\item \key{На восток:} Турция $\rightarrow$ Средняя Азия $\rightarrow$ Индия
+\item \key{Эфиопия:} отдельное основание; генофонд дези, возможно связанный с индийским
+\end{itemize}
+\column{0.40\textwidth}
+\centering
+\includegraphics[width=\textwidth]{fig2_fst_matrix}
+
+\small Попарные $\FST$ между регионами
+\end{columns}
+\end{frame}
+
+\begin{frame}{Ограничения работы}
+\begin{itemize}
+\item \key{Качество данных:} у 98,7\,\% сайтов VCF избыток гетерозигот (вероятно, паралоги); осталось 1\,506 SNP, поэтому окна крупные (5~млн~п.н.)
+\item \key{Неслучайные пропуски:} пропуск чаще соответствует референсному аллелю; PC1 сохраняет слабую связь с глубиной ($r=0{,}26$)
+\item \key{Нет внешней группы:} предковый аллель задан по TUR --- влияет на $H$-тест и делает ABBA-BABA неинформативным
+\item \key{Только вариабельные сайты:} $\pi$ и $\thW$ пригодны для сравнений, но не как абсолютные значения
+\item \key{Мало кодирующих SNP} (45): тест MK маломощен
+\item \key{Регионы --- смешанные выборки:} LD завышено, оценки $\Ne$ занижены
+\item \key{Множественные сравнения:} результаты с $p\approx0{,}01$--0,05 --- гипотезы, а не доказательства
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Заключение}
+\begin{enumerate}
+\item Данные потребовали строгой фильтрации: из 170\,622 сайтов надёжны 1\,506 SNP.
+\item Нут шести регионов образует три генофонда: западный, восточный и эфиопский (чётко обособлен только эфиопский); PCA, ADMIXTURE, $\FST$, родство и дерево согласованы.
+\item Турция --- центр происхождения: максимум разнообразия, нет следов дрейфа. Расселение шло на запад и на восток с потерей разнообразия; Эфиопия --- отдельное основание с сильнейшим дрейфом ($F_i=0{,}73$).
+\item Данные согласуются с «бутылочным горлышком» одомашнивания и надёжно показывают второе сужение --- в Эфиопии.
+\item Наиболее убедительный сигнал регионального отбора --- \key{Ca4, 25,0--37,5~млн~п.н., Левант}, с генами-кандидатами LOC113786243 и LOC101506742.
+\item Поток генов: слабая изоляция расстоянием; пограничное указание на связь Эфиопии с Индией по $f_4$; ABBA-BABA без настоящей внешней группы неинформативен.
+\end{enumerate}
+\end{frame}
+
+\begin{frame}[plain]
+\vfill
+\centering
+{\color{accent}\huge\bfseries Спасибо за внимание}
+
+\bigskip
+{\color{soft}Код анализа: папка \texttt{scripts}, запуск \texttt{Rscript scripts/run\_all.R}\\[1mm]
+R 4.6.1; SNPRelate, LEA, vcfR, Biostrings, ape, phangorn, vegan, igraph}
+\vfill
+\end{frame}
+
+\end{document}
