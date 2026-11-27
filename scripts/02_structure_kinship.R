@@ -6,10 +6,10 @@
 #   2. Анализ главных компонент (PCA, пакет SNPRelate).
 #   3. Анализ примеси предковых популяций по модели ADMIXTURE
 #      (алгоритм sNMF, пакет LEA), выбор числа кластеров K.
-#   4. Матрица родства (IBS и коэффициент родства бета Вейра–Гуде),
+#   4. Матрица родства (IBS и коэффициент родства бета Вейра-Гуде),
 #      тепловая карта и граф сети родства.
 #
-# Проверка на «бутылочное горлышко» (D Таджимы и затухание LD с двумя участками
+# Проверка на "бутылочное горлышко" (D Таджимы и затухание LD с двумя участками
 # блоков гаплотипов и без них) выполняется на этапах 2 и 3.
 #
 # Необходимые пакеты: data.table, ggplot2, patchwork, maps, igraph,
@@ -58,7 +58,7 @@ save_plot(p_map, "fig1_map", width = 9, height = 4.6)
 # =============================================================================
 # 2. Прореживание по LD
 # =============================================================================
-# Тесно сцепленные SNP несут одну и ту же информацию и «перевешивают» отдельные
+# Тесно сцепленные SNP несут одну и ту же информацию и "перевешивают" отдельные
 # участки генома, поэтому для PCA и ADMIXTURE оставляем по одному SNP из каждой
 # группы сцепления. Берём только частые SNP (структурный набор, MAF >= 0.05).
 gds <- snpgdsOpen(PATH$gds)
@@ -93,16 +93,16 @@ cor_within_region <- function(x, depth, region) {
   cor(x - ave(x, region), depth - ave(depth, region))
 }
 
-# Какую долю дисперсии каждой компоненты объясняет регион (R² дисперсионного анализа)
+# Какую долю дисперсии каждой компоненты объясняет регион (R^2 дисперсионного анализа)
 pca_anova <- rbindlist(lapply(paste0("PC", 1:6), function(pc) {
   fit_region  <- summary(lm(pcs[[pc]] ~ pcs$region))
   fit_subtype <- summary(lm(pcs[[pc]] ~ pcs$subtype))
   f <- fit_region$fstatistic
   data.table(Компонента = pc,
              `Доля дисперсии, %`  = round(var_pct[as.integer(sub("PC", "", pc))], 1),
-             `R² (регион)`        = round(fit_region$r.squared, 2),
+             `R^2 (регион)`        = round(fit_region$r.squared, 2),
              `p (регион)`         = signif(pf(f[1], f[2], f[3], lower.tail = FALSE), 2),
-             `R² (тип семян)`     = round(fit_subtype$r.squared, 2),
+             `R^2 (тип семян)`     = round(fit_subtype$r.squared, 2),
              `r с глубиной покрытия (внутри регионов)` =
                round(cor_within_region(pcs[[pc]], pcs$depth, pcs$region), 2))
 }))
@@ -144,7 +144,7 @@ raw_check <- data.table(
   `|r| PC2 с глубиной (внутри регионов)` =
     round(abs(c(cor_within_region(raw$PC2, raw$depth, raw$region),
                 cor_within_region(pcs$PC2, pcs$depth, pcs$region))), 2),
-  `R² PC1 ~ регион` = round(c(summary(lm(raw$PC1 ~ raw$region))$r.squared,
+  `R^2 PC1 ~ регион` = round(c(summary(lm(raw$PC1 ~ raw$region))$r.squared,
                               summary(lm(pcs$PC1 ~ pcs$region))$r.squared), 2)
 )
 print(raw_check)
@@ -156,7 +156,7 @@ save_table(raw_check, "tab1_pca_raw_vs_filtered")
 # Модель та же, что в ADMIXTURE/STRUCTURE: генотип каждого образца - смесь K
 # предковых кластеров, Q[i, k] - доля генома образца i из кластера k.
 # sNMF оценивает Q методом неотрицательной матричной факторизации и, в отличие
-# от ADMIXTURE, не предполагает равновесия Харди–Вайнберга, что важно для
+# от ADMIXTURE, не предполагает равновесия Харди-Вайнберга, что важно для
 # самоопылителя. Выбор K - по кросс-энтропии (аналог CV error в ADMIXTURE).
 snmf_dir <- "results/data/snmf"
 unlink(snmf_dir, recursive = TRUE); dir.create(snmf_dir)
@@ -192,13 +192,13 @@ get_q <- function(k) {
 }
 
 # Порядок образцов на графике: по регионам, внутри региона - по доле первого
-# кластера при K = 2 (чтобы картина была «гладкой»)
+# кластера при K = 2 (чтобы картина была "гладкой")
 q2 <- get_q(2)
 sample_order <- meta[, .(sample, region, q = q2[, 1])][order(region, q), sample]
 
 CLUSTER_COL <- c("#4477AA", "#EE6677", "#228833", "#CCBB44", "#66CCEE", "#AA3377", "#BBBBBB", "#000000")
 
-# Чтобы цвет кластера не «прыгал» между разными K, нумеруем кластеры при K по
+# Чтобы цвет кластера не "прыгал" между разными K, нумеруем кластеры при K по
 # сходству с кластерами при K - 1 (жадное сопоставление по корреляции столбцов Q)
 align_q <- function(q_new, q_old) {
   k_new <- ncol(q_new); k_old <- ncol(q_old)
@@ -267,12 +267,12 @@ save_table(as.data.table(pc_q_cor, keep.rownames = "Компонента"), "tab
 
 # ---- Согласованность PCA и ADMIXTURE -----------------------------------------
 # Если оба метода видят одну и ту же структуру, координаты PCA линейно
-# предсказываются коэффициентами Q. Считаем R² регрессии PC ~ Q.
+# предсказываются коэффициентами Q. Считаем R^2 регрессии PC ~ Q.
 agreement <- rbindlist(lapply(paste0("PC", 1:4), function(pc) {
   r2 <- sapply(2:5, function(k) summary(lm(pcs[[pc]] ~ q_list[[as.character(k)]][, -1]))$r.squared)
   data.table(Компонента = pc, t(round(r2, 2)))
 }))
-setnames(agreement, c("Компонента", paste0("R², K = ", 2:5)))
+setnames(agreement, c("Компонента", paste0("R^2, K = ", 2:5)))
 print(agreement)
 save_table(agreement, "tab1_pca_admixture_agreement")
 
@@ -291,7 +291,7 @@ snpgdsClose(gds)
 
 # Коэффициент родства бета (Weir & Goudet, 2017): насколько пара образцов более
 # схожа, чем средняя пара в выборке:  beta_ij = (IBS_ij - IBS_средн) / (1 - IBS_средн).
-# beta = 0 - «как в среднем», beta = 1 - генетически идентичные линии.
+# beta = 0 - "как в среднем", beta = 1 - генетически идентичные линии.
 off_diag <- upper.tri(ibs)
 ibs_mean <- mean(ibs[off_diag])
 kin <- (ibs - ibs_mean) / (1 - ibs_mean)

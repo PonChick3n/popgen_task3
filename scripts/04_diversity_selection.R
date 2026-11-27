@@ -185,7 +185,7 @@ scan_genome <- rbindlist(lapply(h_regions, function(r) {
 # 4. Окна-кандидаты на действие отбора
 # =============================================================================
 # Локальный отбор в регионе одновременно (а) повышает дифференциацию от
-# исходной популяции и (б) «выметает» разнообразие вокруг отобранного аллеля.
+# исходной популяции и (б) "выметает" разнообразие вокруг отобранного аллеля.
 # Кандидат - окно, где F_ST входит в верхние 5 % окон своего региона, а ROD -
 # в верхние 25 %. Пороги эмпирические: распределение по геному служит
 # нейтральным фоном, общим для всех локусов (демография действует на весь
@@ -314,7 +314,7 @@ p_rod <- ggplot(add_runs(scan[!is.na(rod)]), aes(mid / 1e6, pmax(rod, -1), colou
   facet_grid(region ~ chr, scales = "free_x", space = "free_x", switch = "x") +
   x_mb + scale_colour_manual(values = REGION_COL, guide = "none") + track_theme +
   scale_y_continuous(breaks = c(-1, 0, 1)) +
-  labs(y = "ROD = 1 − pi(регион) / pi(TUR)", caption = "Позиция на хромосоме, млн п.н.") +
+  labs(y = "ROD = 1 - pi(регион) / pi(TUR)", caption = "Позиция на хромосоме, млн п.н.") +
   theme(plot.caption = element_text(hjust = 0.5, size = 10))
 save_plot(p_rod, "fig3_rod_scan", width = 11, height = 6.5)
 

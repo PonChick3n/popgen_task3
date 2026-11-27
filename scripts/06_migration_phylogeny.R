@@ -12,7 +12,7 @@
 #
 # Необходимые пакеты: data.table, ggplot2, patchwork, ggrepel, geosphere, vegan,
 #                     ape, phangorn
-# Запуск: Rscript scripts/06_migration_phylogeny.R   (после этапов 0–2)
+# Запуск: Rscript scripts/06_migration_phylogeny.R   (после этапов 0-2)
 # =============================================================================
 
 source("scripts/00_config.R")
@@ -126,7 +126,7 @@ save_table(f4_selected_table, "tab5_f4_selected")
 # возникают одинаково часто (неполная сортировка линий), поэтому
 #   D = (ABBA - BABA) / (ABBA + BABA) = 0.
 # D > 0 - избыток общих аллелей у P2 и P3 (поток генов между ними).
-# Частотный вариант: ABBA = (1 - p1)·p2·p3,  BABA = p1·(1 - p2)·p3,
+# Частотный вариант: ABBA = (1 - p1)*p2*p3,  BABA = p1*(1 - p2)*p3,
 # где p - частота производного аллеля. Предковым считаем аллель, преобладающий
 # в TUR (как в H-тесте), поэтому TUR в тройки не входит.
 p_ref <- cnt$p[REF_POP, ]
@@ -156,7 +156,7 @@ abba_baba <- rbindlist(lapply(seq_len(ncol(trios)), function(i) {
 }))
 abba_baba[, p_value := 2 * pnorm(-abs(z))]
 # Контроль без поляризации аллелей: f4(P1, P2; TUR, P3) сравнивает те же
-# популяции, но TUR входит в тест как обычная популяция, а не как «предок».
+# популяции, но TUR входит в тест как обычная популяция, а не как "предок".
 abba_baba[, f4_z := mapply(function(a, b, c) f4_test(a, b, REF_POP, c)$z, P1, P2, P3)]
 setorder(abba_baba, -z)
 abba_table <- abba_baba[, .(P1, P2, P3, BBAA = round(BBAA, 1), ABBA = round(ABBA, 1), BABA = round(BABA, 1),
@@ -191,7 +191,7 @@ mantel_table <- rbind(
   rbindlist(lapply(c("TUR", "MOR", "UZB"), function(r) mantel_run(meta$region == r, paste("Только", r))))
 )
 
-# Уровень популяций: по модели «ступенчатых камней» F_ST / (1 - F_ST) линейно
+# Уровень популяций: по модели "ступенчатых камней" F_ST / (1 - F_ST) линейно
 # растёт с расстоянием. Расстояния - между географическими центрами регионов.
 fst_pairs <- readRDS("results/data/fst_pairs.rds")
 centroid <- meta[, .(lon = mean(lon), lat = mean(lat)), keyby = region]
@@ -227,9 +227,9 @@ p_ibd <- ggplot(ibd, aes(km, gen)) +
   scale_colour_manual(values = c("обе линии из Эфиопии" = "#D55E00", "Эфиопия - другой регион" = "#E69F00",
                                  "остальные пары" = "grey45"), name = NULL) +
   guides(colour = guide_legend(override.aes = list(size = 2, alpha = 1))) +
-  labs(x = "Географическое расстояние, км", y = "Генетическое расстояние (1 − IBS)") +
+  labs(x = "Географическое расстояние, км", y = "Генетическое расстояние (1 - IBS)") +
   theme(legend.position = "top")
-fst_pairs[, label := paste(pop1, pop2, sep = "–")]
+fst_pairs[, label := paste(pop1, pop2, sep = "-")]
 p_ibd_pop <- ggplot(fst_pairs, aes(km, fst_lin)) +
   geom_smooth(method = "lm", formula = y ~ x, se = FALSE, colour = "black", linewidth = 0.6) +
   geom_point(aes(colour = pop1 == "ETH" | pop2 == "ETH"), size = 2) +
@@ -243,7 +243,7 @@ save_plot(p_ibd + p_ibd_pop + plot_annotation(tag_levels = list(c("А", "Б"))),
 # =============================================================================
 # Модель K80 (K2P) различает два типа замен: транзиции (A<->G, C<->T) и
 # трансверсии, с одним параметром каппа - их отношением; частоты нуклеотидов
-# равны. Выравнивание - «склейка» всех SNP: для каждого образца берём
+# равны. Выравнивание - "склейка" всех SNP: для каждого образца берём
 # референсный или альтернативный нуклеотид, пропуск кодируем как N.
 bases <- ifelse(is.na(hap), "n", ifelse(hap == 0, rep(tolower(snp$ref), each = nrow(hap)),
                                         rep(tolower(snp$alt), each = nrow(hap))))
@@ -262,7 +262,7 @@ fit_start  <- pml(start_tree, alignment)
 # Оптимизация правдоподобия: длины ветвей, каппа и топология (перестановки NNI)
 fit_k80 <- optim.pml(fit_start, model = "K80", optNni = TRUE, optEdge = TRUE, optQ = TRUE,
                      rearrangement = "NNI", control = pml.control(trace = 0))
-# Для сравнения - модель Джукса–Кантора (все замены равновероятны)
+# Для сравнения - модель Джукса-Кантора (все замены равновероятны)
 fit_jc <- optim.pml(pml(start_tree, alignment), model = "JC", optNni = TRUE,
                     rearrangement = "NNI", control = pml.control(trace = 0))
 kappa <- fit_k80$Q[2] / fit_k80$Q[1]          # отношение скоростей транзиций и трансверсий
@@ -290,7 +290,7 @@ monophyly <- rbindlist(lapply(REGIONS, function(r) {
   })
   best <- which.max(clade_sizes)
   data.table(Регион = r, `Число образцов` = length(tips), `Монофилия` = ifelse(mono, "да", "нет"),
-             `Наибольшая «чистая» клада` = max(clade_sizes),
+             `Наибольшая 'чистая' клада` = max(clade_sizes),
              `Её бутстреп-поддержка, %` = suppressWarnings(as.numeric(ml_tree$node.label[best])))
 }))
 print(monophyly)
@@ -319,7 +319,7 @@ draw_tree <- function() {
   add.scale.bar(cex = 0.7)
   legend("topleft", legend = REGION_NAME[REGIONS], pt.bg = REGION_COL[REGIONS], pch = 21, pt.cex = 1.3,
          bty = "n", cex = 0.75, title = "Регион", title.adj = 0)
-  legend("bottomleft", legend = c("дези", "кабули", "бутстреп ≥ 70 %"), pch = c(21, 24, 16),
+  legend("bottomleft", legend = c("дези", "кабули", "бутстреп >= 70 %"), pch = c(21, 24, 16),
          pt.bg = "grey70", pt.cex = c(1.2, 1.2, 0.7), bty = "n", cex = 0.75)
 }
 cairo_pdf(file.path(PATH$fig, "fig5_ml_tree.pdf"), width = 8, height = 7.5); draw_tree(); dev.off()
