@@ -10,9 +10,10 @@
 #   3. Выполняет HKA-тест: согласованы ли полиморфизм внутри региона и
 #      дивергенция от TUR на разных хромосомах.
 #   4. Составляет список генов-кандидатов: несинонимичные SNP с сильными
-#      различиями частот между регионами и гены в окнах-кандидатах этапа 3.
+#      различиями частот между регионами; отмечает, какие из них лежат в
+#      окнах-кандидатах этапа 3.
 #
-# Необходимые пакеты: data.table, ggplot2, Biostrings
+# Необходимые пакеты: data.table, Biostrings
 # Запуск: Rscript scripts/05_mk_test.R   (после 04_diversity_selection.R)
 # =============================================================================
 
@@ -205,20 +206,14 @@ hka_test <- function(region) {
   exp_S <- theta * a_n;           var_S <- theta * a_n + theta^2 * b_n
   exp_D <- theta * (T_hat + 1);   var_D <- theta * (T_hat + 1) + theta^2
   x2 <- sum((S - exp_S)^2 / var_S) + sum((D - exp_D)^2 / var_D)
-  list(summary = data.table(region = region, T_hat = T_hat, x2 = x2, df = length(S) - 1,
-                            p = pchisq(x2, length(S) - 1, lower.tail = FALSE)),
-       by_chr = data.table(region = region, chr = CHROM$chr, S = as.numeric(S), D = as.numeric(D),
-                           exp_S = as.numeric(exp_S), exp_D = as.numeric(exp_D)))
+  data.table(region = region, T_hat = T_hat, x2 = x2, df = length(S) - 1,
+             p = pchisq(x2, length(S) - 1, lower.tail = FALSE))
 }
-hka <- lapply(setdiff(REGIONS, REF_POP), hka_test)
-hka_summary <- rbindlist(lapply(hka, `[[`, "summary"))
-hka_by_chr  <- rbindlist(lapply(hka, `[[`, "by_chr"))
+hka_summary <- rbindlist(lapply(setdiff(REGIONS, REF_POP), hka_test))
 hka_table <- hka_summary[, .(Регион = region, `T (в ед. 2Ne)` = round(T_hat, 2), `X²` = round(x2, 2),
                              `ст. св.` = df, p = signif(p, 2))]
 print(hka_table)
 save_table(hka_table, "tab4_hka_test")
-save_table(hka_by_chr[, .(Регион = region, Хромосома = chr, S = round(S, 1), `S ожид.` = round(exp_S, 1),
-                          D = round(D, 1), `D ожид.` = round(exp_D, 1))], "tab4_hka_by_chr")
 
 # --- HKA-подобный тест для участков-кандидатов этапа 3 ---
 # Классический HKA рассчитан на нерекомбинирующие локусы и для целых хромосом
@@ -260,13 +255,6 @@ hka_window_table <- hka_window[, .(Регион = region, Хромосома = c
 print(hka_window_table)
 save_table(hka_window_table, "tab4_hka_candidates")
 
-hka_by_chr[, `:=`(ratio = S / D, region = factor(region, levels = REGIONS))]
-p_hka <- ggplot(hka_by_chr, aes(chr, ratio, colour = region, group = region)) +
-  geom_line() + geom_point(size = 2) +
-  scale_colour_manual(values = REGION_COL, name = "Регион") +
-  labs(x = "Хромосома", y = "S / D (полиморфизм / дивергенция от TUR)")
-save_plot(p_hka, "fig4_hka", width = 6.5, height = 3.5)
-
 # =============================================================================
 # 5. Гены-кандидаты
 # =============================================================================
@@ -304,21 +292,6 @@ save_table(nonsyn[, .(SNP = id, Ген = gene, `Продукт гена` = produ
                       `Макс. различие частот` = round(max_delta, 2), Пара = pair,
                       `Окно-кандидат (этап 3)` = candidate_window, MOR, TUR, LEB, ETH, UZB, IND)],
            "tab4_nonsynonymous_snps")
-
-# (в) Сколько генов в каждом окне-кандидате
-setkey(genes, chr, start, end)
-candidates[, n_genes := mapply(function(ch, s, e) genes[chr == ch & end >= s & start <= e, .N],
-                               as.character(chr), start, end)]
-candidates[, n_coding_snp := mapply(function(ch, s, e)
-  sum(snp$chr == ch & snp$pos > s & snp$pos <= e & grepl("^CDS", snp$category)), as.character(chr), start, end)]
-candidates[, n_nonsyn_snp := mapply(function(ch, s, e)
-  sum(snp$chr == ch & snp$pos > s & snp$pos <= e & snp$category == "CDS: несинонимичная"),
-  as.character(chr), start, end)]
-cand_table <- candidates[, .(Регион = region, Хромосома = chr, `Начало, млн п.н.` = start / 1e6,
-                             `Конец, млн п.н.` = end / 1e6, `Генов в участке` = n_genes,
-                             `SNP в CDS` = n_coding_snp, `из них несинонимичных` = n_nonsyn_snp)]
-print(cand_table)
-save_table(cand_table, "tab4_candidate_regions_genes")
 
 saveRDS(list(snp = snp, coding = coding_snps), "results/data/snp_annotation.rds")
 message("Этап 4 завершён")

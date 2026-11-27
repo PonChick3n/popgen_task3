@@ -10,7 +10,7 @@
 #      тепловая карта и граф сети родства.
 #   5. Спектр частот аллелей как проверка на «бутылочное горлышко».
 #
-# Необходимые пакеты: data.table, ggplot2, patchwork, ggrepel, maps, igraph,
+# Необходимые пакеты: data.table, ggplot2, patchwork, maps, igraph,
 #                     gdsfmt, SNPRelate, LEA
 # Запуск: Rscript scripts/02_structure_kinship.R   (после 01_qc_filter.R)
 # =============================================================================
@@ -244,14 +244,12 @@ region_q <- merge(meta[, .(n = .N), keyby = region], region_q)
 print(region_q)
 save_table(region_q, "tab1_admixture_region_means")
 
-# Преобладающий кластер каждого образца и его связь с регионом и типом семян
+# Преобладающий кластер каждого образца и его связь с регионом
 dominant <- data.table(region = meta$region, subtype = meta$subtype,
                        cluster = paste0("Q", apply(q_show, 1, which.max)), q_max = apply(q_show, 1, max))
 cluster_by_region <- dcast(dominant, region ~ cluster, fun.aggregate = length, value.var = "q_max")
-cluster_by_subtype <- dcast(dominant, subtype ~ cluster, fun.aggregate = length, value.var = "q_max")
-print(cluster_by_region); print(cluster_by_subtype)
+print(cluster_by_region)
 save_table(cluster_by_region, "tab1_cluster_by_region")
-save_table(cluster_by_subtype, "tab1_cluster_by_subtype")
 # Случайно ли распределены кластеры по регионам: хи-квадрат с перестановками
 cluster_test <- chisq.test(table(dominant$cluster, dominant$region), simulate.p.value = TRUE, B = 9999)
 message(sprintf("Кластер ~ регион: хи-квадрат = %.1f, p = %.4f; доля образцов с Q >= 0.8: %.2f",
@@ -275,19 +273,6 @@ agreement <- rbindlist(lapply(paste0("PC", 1:4), function(pc) {
 setnames(agreement, c("Компонента", paste0("R², K = ", 2:5)))
 print(agreement)
 save_table(agreement, "tab1_pca_admixture_agreement")
-
-# PCA, раскрашенный коэффициентами примеси: наглядная проверка согласованности
-pcs[, cluster := paste0("кластер ", apply(q_show, 1, which.max))]
-pcs[, q_max := apply(q_show, 1, max)]
-p_agree <- ggplot(pcs, aes(PC1, PC2, colour = cluster, alpha = q_max, shape = subtype)) +
-  geom_point(size = 2.4) +
-  scale_colour_manual(values = setNames(CLUSTER_COL[1:K_SHOW], paste0("кластер ", 1:K_SHOW)),
-                      name = sprintf("Преобладающий\nкластер (K = %d)", K_SHOW)) +
-  scale_alpha(range = c(0.35, 1), name = "Доля\nкластера") +
-  scale_shape_manual(values = SUBTYPE_SHAPE, labels = c(desi = "дези", kabuli = "кабули"),
-                     name = "Тип семян") +
-  labs(x = sprintf("PC1 (%.1f %%)", var_pct[1]), y = sprintf("PC2 (%.1f %%)", var_pct[2]))
-save_plot(p_agree, "fig1_pca_admixture", width = 6, height = 4)
 
 # Сохраняем координаты и Q — пригодятся в презентации и на этапе 5
 save_table(cbind(pcs[, .(sample, region, subtype, PC1, PC2, PC3, PC4)], round(q_show, 3)),

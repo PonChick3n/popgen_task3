@@ -12,7 +12,7 @@
 #      полиморфных локусов, приватные аллели, популяционно-специфичный F_ST.
 #   5. Считает матрицу попарных F_ST между регионами.
 #
-# Необходимые пакеты: data.table, ggplot2, patchwork, gdsfmt, SNPRelate
+# Необходимые пакеты: data.table, ggplot2, gdsfmt, SNPRelate
 # Запуск: Rscript scripts/03_ld_drift.R   (после 01_qc_filter.R)
 # =============================================================================
 
@@ -21,7 +21,6 @@ source("scripts/functions_popgen.R")
 suppressPackageStartupMessages({
   library(gdsfmt)
   library(SNPRelate)   # матрицы LD
-  library(patchwork)
 })
 
 dat  <- readRDS(PATH$rds)
@@ -148,15 +147,6 @@ p_decay <- ggplot(decay[group != "Все"], aes(dist_mean, r2, colour = group)) 
   theme(legend.position = "bottom", panel.spacing.x = unit(1.1, "lines"))
 save_plot(p_decay, "fig2_ld_decay", width = 9, height = 5.5)
 
-# Все регионы на одном графике: дальнее LD в интервалах расстояния
-p_decay_all <- ggplot(decay[group != "Все" & bin != "<1 т.п.н."],
-                      aes(bin, r2_adj, colour = group, group = group)) +
-  geom_line() + geom_point(size = 1.8) +
-  scale_colour_manual(values = REGION_COL, labels = REGION_NAME, name = "Регион") +
-  labs(x = "Расстояние между SNP, млн п.н.", y = expression(r^2 * " с поправкой на размер выборки")) +
-  theme(axis.text.x = element_text(angle = 30, hjust = 1))
-save_plot(p_decay_all, "fig2_ld_decay_regions", width = 7.5, height = 4)
-
 # =============================================================================
 # 3. Эффективная численность по LD между несцепленными локусами
 # =============================================================================
@@ -265,20 +255,6 @@ drift_table <- drift[, .(Регион = region, `Число линий` = n,
                          `Ne (самоопыление)` = round(ne_selfing))]
 print(drift_table)
 save_table(drift_table, "tab2_drift")
-
-drift[, region := factor(region, levels = REGIONS)]
-bar <- function(y, ylab, err = FALSE) {
-  p <- ggplot(drift, aes(region, .data[[y]], fill = region)) + geom_col() +
-    scale_fill_manual(values = REGION_COL, guide = "none") + labs(x = NULL, y = ylab)
-  if (err) p <- p + geom_errorbar(aes(ymin = fst_lo, ymax = fst_hi), width = 0.25)
-  p
-}
-p_drift <- bar("he", "Генное разнообразие He") +
-  bar("polymorphic", "Доля полиморфных SNP (n = 12)") +
-  bar("fst_i", expression("Потеря разнообразия " * F[i]), err = TRUE) +
-  bar("r2_adj", expression(r^2 * " между хромосомами (испр.)")) +
-  plot_layout(nrow = 1) + plot_annotation(tag_levels = list(c("А", "Б", "В", "Г")))
-save_plot(p_drift, "fig2_drift", width = 11, height = 3.3)
 
 # =============================================================================
 # 5. Попарные F_ST между регионами

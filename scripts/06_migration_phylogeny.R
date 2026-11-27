@@ -37,7 +37,6 @@ REF_POP    <- "TUR"    # прокси предкового состояния д
 MIN_LINES  <- 8        # минимум линий с генотипом в популяции на сайте
 N_PERM     <- 9999     # число перестановок в тесте Мантеля
 N_BOOT     <- 200      # число бутстреп-повторов для дерева
-Z_CRIT     <- 3        # порог |Z| для f- и D-статистик
 
 cnt   <- pop_counts(hap, meta$region)
 block <- make_blocks(snp$chr, snp$pos)         # блоки по 5 млн п.н. для складного ножа
@@ -97,20 +96,10 @@ f4 <- rbindlist(lapply(seq_len(ncol(quartets)), function(i) {
   out
 }))
 f4[, p_value := 2 * pnorm(-abs(z))]
-# Для четвёрки: наилучшее дерево — разбиение с минимальным |Z|; если даже оно
-# значимо отличается от нуля, четвёрка не описывается деревом (есть примесь)
-f4[, best := abs(z) == min(abs(z)), by = quartet]
 f4_table <- f4[, .(Четвёрка = quartet, `f4(A,B;C,D)` = sprintf("(%s,%s;%s,%s)", A, B, C, D),
                    f4 = round(f4, 4), `Ст. ошибка` = round(se, 4), Z = round(z, 2),
-                   p = signif(p_value, 2), `Лучшее дерево` = ifelse(best, "да", ""))]
+                   p = signif(p_value, 2))]
 save_table(f4_table, "tab5_f4_all")
-f4_best <- f4[best == TRUE][order(-abs(z))]
-f4_best_table <- f4_best[, .(Четвёрка = quartet, `Лучшее дерево` = sprintf("((%s,%s),(%s,%s))", A, B, C, D),
-                             f4 = round(f4, 4), Z = round(z, 2), p = signif(p_value, 2),
-                             Вывод = ifelse(abs(z) > Z_CRIT, "дерево отвергается", "согласуется с деревом"))]
-print(f4_best_table)
-save_table(f4_best_table, "tab5_f4_best")
-
 # Целевые тесты. PCA, ADMIXTURE и F_ST показывают два генофонда: западный
 # (MOR, TUR, LEB) и восточный (UZB, IND). Проверяем, (а) согласуются ли с этим
 # делением четвёрки без Эфиопии и (б) к какой ветви ближе Эфиопия:

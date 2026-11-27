@@ -310,12 +310,4 @@ p_rod <- ggplot(add_runs(scan[!is.na(rod)]), aes(mid / 1e6, pmax(rod, -1), colou
   theme(plot.caption = element_text(hjust = 0.5, size = 10))
 save_plot(p_rod, "fig3_rod_scan", width = 11, height = 6.5)
 
-# --- Распределения F_ST по окнам (гистограммы) ---
-p_fst_hist <- ggplot(scan[!is.na(fst)], aes(fst, fill = region)) +
-  geom_histogram(binwidth = 0.05, boundary = 0) +
-  geom_vline(data = scan_summary, aes(xintercept = fst_cut), linetype = "dashed") +
-  facet_wrap(~region, nrow = 1) + scale_fill_manual(values = REGION_COL, guide = "none") +
-  labs(x = expression(F[ST] * " относительно TUR (окна 5 млн п.н.)"), y = "Число окон")
-save_plot(p_fst_hist, "fig3_fst_hist", width = 10, height = 2.8)
-
 message("Этап 3 завершён")
