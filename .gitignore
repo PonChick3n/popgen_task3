@@ -24,3 +24,6 @@ submission/
 *.nav
 *.snm
 *.synctex.gz
+
+# Исходники LaTeX хранятся локально
+*.tex

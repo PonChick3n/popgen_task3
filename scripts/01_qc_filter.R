@@ -11,6 +11,7 @@
 #   4. Фильтрует данные и сохраняет два набора SNP:
 #        * "полный"      - для оценок разнообразия, LD и тестов нейтральности;
 #        * "структурный" - частые SNP (MAF >= 0.05) для PCA, ADMIXTURE и родства.
+#   5. Проверяет фильтр на соседних SNP одного GBS-фрагмента.
 #
 # Необходимые пакеты: data.table, ggplot2, patchwork, readxl, vcfR,
 #                     gdsfmt, SNPRelate
@@ -18,7 +19,6 @@
 # =============================================================================
 
 source("scripts/00_config.R")
-source("scripts/functions_popgen.R")   # F_ST для проверки чувствительности фильтра
 suppressPackageStartupMessages({
   library(readxl)      # чтение .xlsx
   library(vcfR)        # чтение VCF вместе с глубиной покрытия аллелей
@@ -175,13 +175,13 @@ p_c <- ggplot(balance, aes(alt_fraction, fill = genotype)) +
        x = "Доля ридов с альтернативным аллелем", y = "Плотность", fill = "Генотип")
 
 p_d <- ggplot(meta, aes(region, het_rate, colour = region)) +
-  geom_jitter(width = 0.2, height = 0, size = 1.3) +
+  geom_point(position = position_jitter(width = 0.2, height = 0, seed = SEED), size = 1.3) +
   scale_colour_manual(values = REGION_COL, guide = "none") +
   coord_cartesian(ylim = c(0, 1)) +
   labs(title = "Г. Гетерозиготность образцов",
        x = "Регион", y = "Доля гетерозиготных генотипов")
 
-save_plot((p_a | p_b) / (p_c | p_d), "fig0_qc_raw", width = 9, height = 6.5)
+save_plot((p_a | p_b) / (p_c | p_d), "fig0_qc_raw", width = 9, height = 5.6)
 
 # =============================================================================
 # 6. Фильтрация
@@ -216,26 +216,6 @@ filter_log <- data.table(
 print(filter_log)
 save_table(filter_log, "tab0_filter_log")
 
-# ---- Чувствительность к порогу доли генотипов --------------------------------
-# Порог 70 % - компромисс между числом SNP и долей пропусков. Проверяем, что
-# выводы от него не зависят: для порогов 50-90 % считаем число SNP и попарные
-# F_ST между регионами и сравниваем их с основным вариантом (70 %).
-pairwise_fst <- function(sites) {
-  cnt <- pop_counts(hap[, sites, drop = FALSE], meta$region)
-  apply(combn(REGIONS, 2), 2, function(pp)
-    fst_hudson(cnt$k[pp[1], ], cnt$n[pp[1], ], cnt$k[pp[2], ], cnt$n[pp[2], ]))
-}
-fst_main <- pairwise_fst(which(step3))
-sensitivity <- rbindlist(lapply(c(0.5, 0.6, 0.7, 0.8, 0.9), function(threshold) {
-  sites <- which(step1 & snp$call_rate >= threshold & snp$n_minor >= 1)
-  fst <- pairwise_fst(sites)
-  data.table(`Порог доли генотипов, %` = 100 * threshold, `Число SNP` = length(sites),
-             `Средний попарный F_ST` = round(mean(fst), 3),
-             `Корреляция F_ST с основным вариантом` = round(cor(fst, fst_main), 3))
-}))
-print(sensitivity)
-save_table(sensitivity, "tab0_filter_sensitivity")
-
 keep <- which(step3)
 hap  <- hap[, keep]
 geno <- geno[, keep]                       # исходные генотипы тех же сайтов (для проверки ниже)
@@ -244,16 +224,17 @@ snp[, id := paste0(chr, "_", pos)]
 snp[, structural := maf >= MIN_MAF]        # пометка частых SNP для этапа 1
 colnames(hap) <- snp$id
 
-# ---- Проверка фильтра на тесно сцепленных парах SNP --------------------------
+# ---- Проверка фильтра на соседних SNP одного GBS-фрагмента -------------------
 # SNP из одного GBS-фрагмента (не дальше 150 п.н. друг от друга) наследуются
-# вместе, поэтому генотип одного предсказывает генотип другого. Это позволяет
-# проверить (1) надёжность гомозиготных генотипов и (2) чем на самом деле
-# являются "гетерозиготы" и пропуски.
+# вместе, поэтому генотип одного должен предсказывать генотип другого. Берём
+# ВСЕ такие соседние пары, где более редкий аллель обоих SNP есть не менее чем
+# у пяти линий (пары не отбираются по величине сцепления: иначе согласие
+# получилось бы высоким по построению). Проверяем (1) надёжность гомозиготных
+# генотипов и (2) чем на самом деле являются "гетерозиготы" и пропуски.
 pairs <- data.table(i = seq_len(nrow(snp) - 1), j = seq_len(nrow(snp) - 1) + 1L)
 pairs <- pairs[snp$chr[i] == snp$chr[j] & snp$pos[j] - snp$pos[i] <= 150 &
                  snp$n_minor[i] >= 5 & snp$n_minor[j] >= 5]
 pairs[, r := mapply(function(i, j) cor(hap[, i], hap[, j], use = "pairwise.complete.obs"), i, j)]
-pairs <- pairs[abs(r) >= 0.9]              # только пары в почти полном сцеплении
 
 linked <- rbindlist(lapply(seq_len(nrow(pairs)), function(k) {
   first  <- geno[, pairs$i[k]]                                   # исходный генотип 1-го SNP
@@ -264,14 +245,22 @@ linked <- rbindlist(lapply(seq_len(nrow(pairs)), function(k) {
              fifelse(first == 2, "0/0", fifelse(first == 1, "0/1", "1/1"))),
     second = second
   )
-}))
-linked_check <- linked[!is.na(second),
-                       .(`Число сравнений` = .N,
-                         `Сосед несёт референсный аллель, %`     = round(100 * mean(second == 0), 1),
-                         `Сосед несёт альтернативный аллель, %` = round(100 * mean(second == 1), 1)),
+}))[!is.na(second)]
+linked_check <- linked[, .(`Число сравнений` = .N,
+                           `Сосед несёт референсный аллель, %`     = round(100 * mean(second == 0), 1),
+                           `Сосед несёт альтернативный аллель, %` = round(100 * mean(second == 1), 1)),
                        keyby = .(`Генотип первого SNP` = first)]
-message(sprintf("Проверка на %d парах тесно сцепленных SNP:", nrow(pairs)))
+# Согласие гомозигот: 0/0 рядом с референсным аллелем, 1/1 - с альтернативным
+agree <- linked[first %in% c("0/0", "1/1"), mean((first == "1/1") == (second == 1))]
+linked_summary <- data.table(
+  Показатель = c("Соседних пар SNP (до 150 п.н.)", "Из них пар с |r| >= 0.9",
+                 "Сравнений гомозиготных генотипов", "Согласие гомозигот с соседним SNP, %"),
+  Значение = c(nrow(pairs), sum(abs(pairs$r) >= 0.9), linked[first %in% c("0/0", "1/1"), .N],
+               round(100 * agree, 1))
+)
+print(linked_summary)
 print(linked_check)
+save_table(linked_summary, "tab0_linked_summary")
 save_table(linked_check, "tab0_linked_check")
 
 # Доля пропусков у каждого образца после фильтрации

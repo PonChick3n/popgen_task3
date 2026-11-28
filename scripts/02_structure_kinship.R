@@ -13,13 +13,12 @@
 # блоков гаплотипов и без них) выполняется на этапах 2 и 3.
 #
 # Необходимые пакеты: data.table, ggplot2, patchwork, maps, igraph,
-#                     gdsfmt, SNPRelate, LEA
+#                     SNPRelate, LEA
 # Запуск: Rscript scripts/02_structure_kinship.R   (после 01_qc_filter.R)
 # =============================================================================
 
 source("scripts/00_config.R")
 suppressPackageStartupMessages({
-  library(gdsfmt)
   library(SNPRelate)   # LD-прореживание, PCA, IBS
   library(LEA)         # sNMF - оценка коэффициентов примеси (аналог ADMIXTURE)
   library(igraph)      # граф родства
@@ -125,31 +124,6 @@ p_pca <- (pca_panel("PC1", "PC2") + pca_panel("PC3", "PC4") + p_scree) +
   plot_layout(guides = "collect", widths = c(1, 1, 0.7)) + plot_annotation(tag_levels = list(c("А", "Б", "В")))
 save_plot(p_pca, "fig1_pca", width = 11, height = 3.9)
 
-# ---- Для сравнения: PCA по исходным, нефильтрованным данным ------------------
-# Показывает, что без фильтрации главные компоненты отражают в том числе
-# технический фактор (глубину покрытия), а не только происхождение образцов.
-gds_raw <- snpgdsOpen(PATH$gds_raw)
-pca_raw <- snpgdsPCA(gds_raw, autosome.only = FALSE, maf = 0.05, missing.rate = 0.1,
-                     num.thread = 2, verbose = FALSE)
-snpgdsClose(gds_raw)
-raw <- cbind(meta[match(pca_raw$sample.id, sample)],
-             PC1 = pca_raw$eigenvect[, 1], PC2 = pca_raw$eigenvect[, 2])
-raw_check <- data.table(
-  Набор = c("Исходный VCF (170 тыс. сайтов)", sprintf("После фильтрации (%d SNP)", length(pruned_ids))),
-  `Дисперсия PC1, %`        = round(c(100 * pca_raw$varprop[1], var_pct[1]), 1),
-  `Дисперсия PC2, %`        = round(c(100 * pca_raw$varprop[2], var_pct[2]), 1),
-  `|r| PC1 с глубиной (внутри регионов)` =
-    round(abs(c(cor_within_region(raw$PC1, raw$depth, raw$region),
-                cor_within_region(pcs$PC1, pcs$depth, pcs$region))), 2),
-  `|r| PC2 с глубиной (внутри регионов)` =
-    round(abs(c(cor_within_region(raw$PC2, raw$depth, raw$region),
-                cor_within_region(pcs$PC2, pcs$depth, pcs$region))), 2),
-  `R^2 PC1 ~ регион` = round(c(summary(lm(raw$PC1 ~ raw$region))$r.squared,
-                              summary(lm(pcs$PC1 ~ pcs$region))$r.squared), 2)
-)
-print(raw_check)
-save_table(raw_check, "tab1_pca_raw_vs_filtered")
-
 # =============================================================================
 # 4. ADMIXTURE-анализ (sNMF)
 # =============================================================================
@@ -252,6 +226,10 @@ dominant <- data.table(region = meta$region, subtype = meta$subtype,
 cluster_by_region <- dcast(dominant, region ~ cluster, fun.aggregate = length, value.var = "q_max")
 print(cluster_by_region)
 save_table(cluster_by_region, "tab1_cluster_by_region")
+# То же по типу семян (дези и кабули)
+cluster_by_subtype <- dcast(dominant, cluster ~ subtype, fun.aggregate = length, value.var = "q_max")
+print(cluster_by_subtype)
+save_table(cluster_by_subtype, "tab1_cluster_by_subtype")
 # Случайно ли распределены кластеры по регионам: хи-квадрат с перестановками
 cluster_test <- chisq.test(table(dominant$cluster, dominant$region), simulate.p.value = TRUE, B = 9999)
 message(sprintf("Кластер ~ регион: хи-квадрат = %.1f, p = %.4f; доля образцов с Q >= 0.8: %.2f",
@@ -276,7 +254,7 @@ setnames(agreement, c("Компонента", paste0("R^2, K = ", 2:5)))
 print(agreement)
 save_table(agreement, "tab1_pca_admixture_agreement")
 
-# Сохраняем координаты и Q - пригодятся в презентации и на этапе 5
+# Координаты PCA и доли кластеров Q для каждого образца
 save_table(cbind(pcs[, .(sample, region, subtype, PC1, PC2, PC3, PC4)], round(q_show, 3)),
            "tab1_sample_pca_q")
 

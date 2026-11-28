@@ -8,7 +8,7 @@
 #   2. Выполняет тест Макдональда-Крейтмана (MK) для пар дифференцированных
 #      географических групп.
 #   3. Выполняет HKA-тест: согласованы ли полиморфизм внутри региона и
-#      дивергенция от TUR на разных хромосомах.
+#      различия с TUR на разных хромосомах.
 #   4. Составляет список генов-кандидатов: несинонимичные SNP с сильными
 #      различиями частот между регионами; отмечает, какие из них лежат в
 #      окнах-кандидатах этапа 3.
@@ -146,38 +146,23 @@ cnt <- pop_counts(hap, meta$region)
 coding_idx <- match(coding_snps$id, snp$id)
 is_nonsyn  <- coding_snps$effect == "несинонимичная"
 
-mk_test <- function(a, b, counts = cnt) {
-  n_a <- counts$n[a, coding_idx]; n_b <- counts$n[b, coding_idx]
-  p_a <- counts$p[a, coding_idx]; p_b <- counts$p[b, coding_idx]
+mk_test <- function(a, b) {
+  n_a <- cnt$n[a, coding_idx]; n_b <- cnt$n[b, coding_idx]
+  p_a <- cnt$p[a, coding_idx]; p_b <- cnt$p[b, coding_idx]
   ok  <- n_a >= MIN_LINES & n_b >= MIN_LINES
   divergent   <- ok & abs(p_a - p_b) >= FIXED_DELTA
   polymorphic <- ok & !divergent & ((p_a > 0 & p_a < 1) | (p_b > 0 & p_b < 1))
   Dn <- sum(divergent & is_nonsyn);   Ds <- sum(divergent & !is_nonsyn)
   Pn <- sum(polymorphic & is_nonsyn); Ps <- sum(polymorphic & !is_nonsyn)
   p_value <- fisher.test(matrix(c(Dn, Ds, Pn, Ps), 2))$p.value
-  data.table(pop1 = a, pop2 = b, Dn = Dn, Ds = Ds, Pn = Pn, Ps = Ps,
-             # индекс нейтральности: NI > 1 - избыток несинонимичного полиморфизма,
-             # NI < 1 - избыток несинонимичной дивергенции (адаптация)
-             NI = (Pn / Ps) / (Dn / Ds),
-             # доля адаптивных замен
-             alpha = 1 - (Ds * Pn) / (Dn * Ps),
-             # направление отбора (Stoletzki & Eyre-Walker, 2011): устойчиво при малых числах
-             DoS = Dn / (Dn + Ds) - Pn / (Pn + Ps),
-             p = p_value)
+  data.table(pop1 = a, pop2 = b, Dn = Dn, Ds = Ds, Pn = Pn, Ps = Ps, p = p_value)
 }
 fst_pairs <- readRDS("results/data/fst_pairs.rds")
 mk <- rbindlist(lapply(seq_len(nrow(fst_pairs)), function(i) mk_test(fst_pairs$pop1[i], fst_pairs$pop2[i])))
 mk <- merge(fst_pairs[, .(pop1, pop2, fst)], mk, by = c("pop1", "pop2"))[order(-fst)]
 
-# Дополнительный контраст: Эфиопия (самая обособленная группа) против всех
-# остальных образцов, объединённых в одну группу
-eth_vs_rest <- mk_test("ETH", "остальные",
-                       counts = pop_counts(hap, ifelse(meta$region == "ETH", "ETH", "остальные")))
-mk_all <- rbind(mk, cbind(eth_vs_rest, fst = NA_real_), fill = TRUE)
-
-mk_table <- mk_all[, .(`Группа 1` = pop1, `Группа 2` = pop2, `F_ST` = round(fst, 2), Dn, Ds, Pn, Ps,
-                       NI = round(NI, 2), alpha = round(alpha, 2), DoS = round(DoS, 2),
-                       `p (Фишер)` = signif(p, 2))]
+mk_table <- mk[, .(`Группа 1` = pop1, `Группа 2` = pop2, `F_ST` = round(fst, 2), Dn, Ds, Pn, Ps,
+                   `p (Фишер)` = signif(p, 2))]
 print(mk_table)
 save_table(mk_table, "tab4_mk_test")
 
@@ -190,7 +175,7 @@ save_table(mk_table, "tab4_mk_test")
 #   S_i - число полиморфных сайтов хромосомы i в регионе (выборка из 12 линий),
 #   D_i - среднее число различий между линией региона и линией TUR.
 # Ожидания: E[S_i] = theta_i*a_n,  E[D_i] = theta_i*(T + 1), где T - время
-# расхождения групп. Статистика X^2 сравнивается с хи-квадрат с (L - 1) ст. св.
+# расхождения групп (параметр модели, оценивается из данных). Статистика X^2 сравнивается с хи-квадрат с (L - 1) ст. св.
 hka_test <- function(region) {
   P <- project_sites(cnt$k[region, ], cnt$n[region, ], M_PROJ)
   seg <- 1 - P[, 1] - P[, M_PROJ + 1]                                   # вероятность полиморфности
@@ -210,56 +195,13 @@ hka_test <- function(region) {
              p = pchisq(x2, length(S) - 1, lower.tail = FALSE))
 }
 hka_summary <- rbindlist(lapply(setdiff(REGIONS, REF_POP), hka_test))
-# Проверка применимости: при верной нулевой гипотезе X^2 должно быть порядка числа
-# степеней свободы. Если оно намного меньше (вероятность P(хи^2 <= X^2) близка к
-# нулю), дисперсии в знаменателе завышены и критерий неинформативен: хромосома
-# не является нерекомбинирующим локусом, а "дивергенция" между популяциями
-# одного вида считается по тем же SNP, что и полиморфизм.
-hka_table <- hka_summary[, .(Регион = region, `T (в ед. 2Ne)` = round(T_hat, 2), `X^2` = round(x2, 2),
-                             `ст. св.` = df, p = signif(p, 2),
-                             `P(хи^2 <= X^2)` = signif(pchisq(x2, df), 2))]
+# Оговорка: в классическом тесте D - различия с другим видом (внешней группой).
+# Здесь внешней группы нет, и "дивергенция" от TUR считается по тем же SNP, что
+# и полиморфизм, поэтому тест мало что может показать.
+hka_table <- hka_summary[, .(Регион = region, `T (оценка)` = round(T_hat, 2), `X^2` = round(x2, 2),
+                             `ст. св.` = df, p = signif(p, 2))]
 print(hka_table)
 save_table(hka_table, "tab4_hka_test")
-
-# --- HKA-подобный тест для участков-кандидатов этапа 3 ---
-# Классический HKA рассчитан на нерекомбинирующие локусы и для целых хромосом
-# очень консервативен. Поэтому каждый участок-кандидат проверяем напрямую:
-# выметание отбором снижает полиморфизм S при неизменной дивергенции D, то есть
-# уменьшает отношение S/D. Значимость - эмпирическая: участок сравнивается со
-# всеми окнами ТОЙ ЖЕ ширины по геному (шаг 2.5 млн п.н.); p - доля окон,
-# в которых S/D не больше, чем в участке.
-candidates <- readRDS("results/data/candidate_regions.rds")
-MIN_SNP_WINDOW <- 5                     # минимум SNP в окне сравнения
-hka_window <- rbindlist(lapply(seq_len(nrow(candidates)), function(i) {
-  cr <- candidates[i]; region <- as.character(cr$region)
-  P <- project_sites(cnt$k[region, ], cnt$n[region, ], M_PROJ)
-  seg <- 1 - P[, 1] - P[, M_PROJ + 1]
-  dxy <- site_dxy(cnt$p[region, ], cnt$p[REF_POP, ])
-  ok <- !is.na(seg) & is.finite(dxy)
-  ratio_in <- function(chr, start, end) {
-    inside <- ok & snp$chr == chr & snp$pos > start & snp$pos <= end
-    if (sum(inside) < MIN_SNP_WINDOW || sum(dxy[inside]) == 0) return(NA_real_)
-    sum(seg[inside]) / sum(dxy[inside])
-  }
-  inside <- ok & snp$chr == cr$chr & snp$pos > cr$start & snp$pos <= cr$end
-  observed <- sum(seg[inside]) / sum(dxy[inside])
-  # фоновое распределение: окна той же ширины по всему геному
-  background <- make_windows(CHROM, cr$end - cr$start, 2.5e6)
-  background[, ratio := mapply(ratio_in, chr, start, end)]
-  background <- background[!is.na(ratio)]
-  data.table(region = region, chr = cr$chr, start = cr$start, end = cr$end, n_snp = sum(inside),
-             S_in = sum(seg[inside]), D_in = sum(dxy[inside]), ratio_in = observed,
-             ratio_genome = sum(seg[ok]) / sum(dxy[ok]), n_windows = nrow(background),
-             p = (1 + sum(background$ratio <= observed)) / (1 + nrow(background)))
-}))
-hka_window_table <- hka_window[, .(Регион = region, Хромосома = chr, `Начало, млн п.н.` = start / 1e6,
-                                   `Конец, млн п.н.` = end / 1e6, `Число SNP` = n_snp,
-                                   `S в участке` = round(S_in, 1), `D в участке` = round(D_in, 1),
-                                   `S/D в участке` = round(ratio_in, 2),
-                                   `S/D по геному` = round(ratio_genome, 2),
-                                   `Окон сравнения` = n_windows, `p (эмпир.)` = signif(p, 2))]
-print(hka_window_table)
-save_table(hka_window_table, "tab4_hka_candidates")
 
 # =============================================================================
 # 5. Гены-кандидаты
@@ -279,6 +221,7 @@ nonsyn[, `:=`(max_delta = apply(delta, 1, max, na.rm = TRUE),
 nonsyn <- cbind(nonsyn, t(round(cnt$p[, nonsyn_idx], 2)))       # частоты альтернативного аллеля по регионам
 
 # (б) Попадает ли SNP в окно-кандидат этапа 3
+candidates <- readRDS("results/data/candidate_regions.rds")
 in_candidate <- function(snp_id) {
   s <- snp[id == snp_id]
   hit <- candidates[chr == s$chr & start < s$pos & end >= s$pos]
@@ -299,5 +242,4 @@ save_table(nonsyn[, .(SNP = id, Ген = gene, `Продукт гена` = produ
                       `Окно-кандидат (этап 3)` = candidate_window, MOR, TUR, LEB, ETH, UZB, IND)],
            "tab4_nonsynonymous_snps")
 
-saveRDS(list(snp = snp, coding = coding_snps), "results/data/snp_annotation.rds")
 message("Этап 4 завершён")

@@ -40,6 +40,8 @@ N_BOOT     <- 200      # число бутстреп-повторов для д�
 
 cnt   <- pop_counts(hap, meta$region)
 block <- make_blocks(snp$chr, snp$pos)         # блоки по 5 млн п.н. для складного ножа
+message("Блоков для складного ножа: ", length(unique(block)))
+outside_blocks <- !in_blocks(snp$chr, snp$pos) # SNP вне двух участков с блоками гаплотипов
 p <- cnt$p; n <- cnt$n
 p[n < MIN_LINES] <- NA                         # не используем сайты с малым числом линий
 
@@ -82,9 +84,10 @@ save_table(f3_min[, .(`Популяция C` = target, `Источник A` = so
 # дерево ((A, B), (C, D)) без потока генов между парами, то f4 = 0.
 # Значимое отклонение (|Z| > 3) означает, что такое дерево неверно: либо
 # топология другая, либо между ветвями был обмен генами.
-f4_test <- function(a, b, c, d) {
+# Аргумент keep ограничивает расчёт частью SNP (без двух участков генома).
+f4_test <- function(a, b, c, d, keep = rep(TRUE, ncol(p))) {
   term <- (p[a, ] - p[b, ]) * (p[c, ] - p[d, ])
-  jk <- block_jackknife(term, block = block)
+  jk <- block_jackknife(term[keep], block = block[keep])
   data.table(A = a, B = b, C = c, D = d, f4 = jk["estimate"], se = jk["se"], z = jk["z"])
 }
 # Для каждой четвёрки популяций есть три способа разбить её на две пары
@@ -107,13 +110,17 @@ save_table(f4_table, "tab5_f4_all")
 # а X - с UZB, чем ожидается, если UZB и IND - сестринские популяции.
 f4_selected <- rbind(
   f4_test("MOR", "TUR", "UZB", "IND"), f4_test("MOR", "LEB", "UZB", "IND"), f4_test("TUR", "LEB", "UZB", "IND"),
-  f4_test("MOR", "TUR", "ETH", "IND"),
-  f4_test("TUR", "ETH", "UZB", "IND"), f4_test("MOR", "ETH", "UZB", "IND"), f4_test("LEB", "ETH", "UZB", "IND"),
-  f4_test("TUR", "ETH", "LEB", "IND")
+  f4_test("TUR", "ETH", "UZB", "IND"), f4_test("MOR", "ETH", "UZB", "IND"), f4_test("LEB", "ETH", "UZB", "IND")
 )
 f4_selected[, p_value := 2 * pnorm(-abs(z))]
+# Те же тесты без двух участков с длинными блоками гаплотипов (Ca4 и Ca1)
+f4_outside <- rbindlist(lapply(seq_len(nrow(f4_selected)), function(i)
+  f4_selected[i, f4_test(A, B, C, D, keep = outside_blocks)]))
+f4_selected[, `:=`(f4_out = f4_outside$f4, z_out = f4_outside$z, p_out = 2 * pnorm(-abs(f4_outside$z)))]
 f4_selected_table <- f4_selected[, .(`f4(A,B;C,D)` = sprintf("(%s,%s;%s,%s)", A, B, C, D), f4 = round(f4, 4),
-                                     `Ст. ошибка` = round(se, 4), Z = round(z, 2), p = signif(p_value, 2))]
+                                     `Ст. ошибка` = round(se, 4), Z = round(z, 2), p = signif(p_value, 2),
+                                     `f4 без блоков` = round(f4_out, 4), `Z без блоков` = round(z_out, 2),
+                                     `p без блоков` = signif(p_out, 2))]
 print(f4_selected_table)
 save_table(f4_selected_table, "tab5_f4_selected")
 
@@ -128,7 +135,8 @@ save_table(f4_selected_table, "tab5_f4_selected")
 # D > 0 - избыток общих аллелей у P2 и P3 (поток генов между ними).
 # Частотный вариант: ABBA = (1 - p1)*p2*p3,  BABA = p1*(1 - p2)*p3,
 # где p - частота производного аллеля. Предковым считаем аллель, преобладающий
-# в TUR (как в H-тесте), поэтому TUR в тройки не входит.
+# в TUR (как в H-тесте), поэтому TUR в тройки не входит. TUR - не настоящая
+# внешняя группа, а лишь прокси предка, поэтому результат ненадёжен.
 p_ref <- cnt$p[REF_POP, ]
 polarised <- cnt$n[REF_POP, ] >= 12 & p_ref != 0.5
 derived <- p                                                   # частоты производного аллеля
@@ -155,13 +163,10 @@ abba_baba <- rbindlist(lapply(seq_len(ncol(trios)), function(i) {
   best
 }))
 abba_baba[, p_value := 2 * pnorm(-abs(z))]
-# Контроль без поляризации аллелей: f4(P1, P2; TUR, P3) сравнивает те же
-# популяции, но TUR входит в тест как обычная популяция, а не как "предок".
-abba_baba[, f4_z := mapply(function(a, b, c) f4_test(a, b, REF_POP, c)$z, P1, P2, P3)]
 setorder(abba_baba, -z)
 abba_table <- abba_baba[, .(P1, P2, P3, BBAA = round(BBAA, 1), ABBA = round(ABBA, 1), BABA = round(BABA, 1),
                             D = round(D, 3), `Ст. ошибка` = round(se, 3), Z = round(z, 2),
-                            p = signif(p_value, 2), `Z для f4(P1,P2;TUR,P3)` = round(f4_z, 2))]
+                            p = signif(p_value, 2))]
 print(abba_table)
 save_table(abba_table, "tab5_abba_baba")
 
@@ -177,22 +182,12 @@ gen_dist <- 1 - kinship$ibs                                   # генетиче
 geo_dist <- distm(as.matrix(meta[, .(lon, lat)]), fun = distHaversine) / 1000   # км
 dimnames(geo_dist) <- dimnames(gen_dist)
 
-mantel_run <- function(keep, label) {
-  m <- mantel(as.dist(geo_dist[keep, keep]), as.dist(gen_dist[keep, keep]),
-              method = "pearson", permutations = N_PERM)
-  data.table(`Набор образцов` = label, `Число образцов` = sum(keep),
-             `r Мантеля` = round(m$statistic, 3), p = signif(m$signif, 2))
-}
-no_eth <- meta$region != "ETH"
-mantel_table <- rbind(
-  mantel_run(rep(TRUE, nrow(meta)), "Все образцы"),
-  mantel_run(no_eth, "Без Эфиопии"),
-  # внутри одного региона - проверка изоляции расстоянием в малом масштабе
-  rbindlist(lapply(c("TUR", "MOR", "UZB"), function(r) mantel_run(meta$region == r, paste("Только", r))))
-)
+# (а) Уровень образцов
+m_ind <- mantel(as.dist(geo_dist), as.dist(gen_dist), method = "pearson", permutations = N_PERM)
 
-# Уровень популяций: по модели "ступенчатых камней" F_ST / (1 - F_ST) линейно
+# (б) Уровень популяций: по модели "ступенчатых камней" F_ST / (1 - F_ST) линейно
 # растёт с расстоянием. Расстояния - между географическими центрами регионов.
+# Шесть популяций можно переставить 720 способами - перебираем почти все (719).
 fst_pairs <- readRDS("results/data/fst_pairs.rds")
 centroid <- meta[, .(lon = mean(lon), lat = mean(lat)), keyby = region]
 fst_pairs[, km := mapply(function(a, b) distHaversine(centroid[region == a, .(lon, lat)],
@@ -204,14 +199,11 @@ to_matrix <- function(value) {
   m
 }
 m_pop <- mantel(as.dist(to_matrix(fst_pairs$km)), as.dist(to_matrix(fst_pairs$fst_lin)), permutations = 719)
-no_eth_pop <- setdiff(REGIONS, "ETH")
-m_pop_no_eth <- mantel(as.dist(to_matrix(fst_pairs$km)[no_eth_pop, no_eth_pop]),
-                       as.dist(to_matrix(fst_pairs$fst_lin)[no_eth_pop, no_eth_pop]), permutations = 119)
-mantel_table <- rbind(mantel_table,
-  data.table(`Набор образцов` = "Популяции: F_ST/(1-F_ST) ~ км (6 регионов)", `Число образцов` = 6,
-             `r Мантеля` = round(m_pop$statistic, 3), p = signif(m_pop$signif, 2)),
-  data.table(`Набор образцов` = "Популяции без Эфиопии (5 регионов)", `Число образцов` = 5,
-             `r Мантеля` = round(m_pop_no_eth$statistic, 3), p = signif(m_pop_no_eth$signif, 2)))
+mantel_table <- data.table(
+  `Набор данных` = c("Образцы: 1 - IBS ~ км", "Популяции: F_ST/(1-F_ST) ~ км"),
+  `Число объектов` = c(nrow(meta), length(REGIONS)),
+  `r Мантеля` = round(c(m_ind$statistic, m_pop$statistic), 3),
+  p = signif(c(m_ind$signif, m_pop$signif), 2))
 print(mantel_table)
 save_table(mantel_table, "tab5_mantel")
 
@@ -262,9 +254,6 @@ fit_start  <- pml(start_tree, alignment)
 # Оптимизация правдоподобия: длины ветвей, каппа и топология (перестановки NNI)
 fit_k80 <- optim.pml(fit_start, model = "K80", optNni = TRUE, optEdge = TRUE, optQ = TRUE,
                      rearrangement = "NNI", control = pml.control(trace = 0))
-# Для сравнения - модель Джукса-Кантора (все замены равновероятны)
-fit_jc <- optim.pml(pml(start_tree, alignment), model = "JC", optNni = TRUE,
-                    rearrangement = "NNI", control = pml.control(trace = 0))
 kappa <- fit_k80$Q[2] / fit_k80$Q[1]          # отношение скоростей транзиций и трансверсий
 
 # Бутстреп: повторное построение дерева по случайным выборкам сайтов.
@@ -298,11 +287,10 @@ save_table(monophyly, "tab5_tree_monophyly")
 
 tree_stats <- data.table(
   Показатель = c("Число образцов", "Число SNP в выравнивании", "Ts/Tv среди SNP",
-                 "Каппа (оценка ML)", "lnL (K80)", "lnL (JC69)", "AIC (K80)", "AIC (JC69)",
+                 "Каппа (оценка ML)", "lnL (K80)",
                  "Число бутстреп-повторов", "Доля узлов с поддержкой >= 70 %"),
   Значение = c(length(ml_tree$tip.label), ncol(hap), round(sum(transitions) / sum(!transitions), 2),
-               round(kappa, 2), round(fit_k80$logLik, 1), round(fit_jc$logLik, 1),
-               round(AIC(fit_k80), 1), round(AIC(fit_jc), 1), N_BOOT,
+               round(kappa, 2), round(fit_k80$logLik, 1), N_BOOT,
                round(mean(as.numeric(ml_tree$node.label) >= 70, na.rm = TRUE), 2))
 )
 print(tree_stats)
