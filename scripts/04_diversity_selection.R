@@ -51,7 +51,7 @@ windows[, chr := factor(chr, levels = CHROM$chr)]
 proj <- lapply(setNames(REGIONS, REGIONS), function(r) project_sites(cnt$k[r, ], cnt$n[r, ], M_PROJ))
 
 # --- По всему геному ---
-# Второй вариант - без двух участков с длинными блоками гаплотипов (Ca4 и Ca1):
+# Второй вариант - без блоков Ca4 и Ca1:
 # он показывает, на чём держится знак D.
 outside_blocks <- !in_blocks(snp$chr, snp$pos)
 genome_stats <- rbindlist(lapply(REGIONS, function(r) {

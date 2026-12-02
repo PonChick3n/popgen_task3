@@ -5,13 +5,13 @@
 #   1. Считает неравновесие по сцеплению r^2 между всеми парами SNP внутри
 #      хромосом отдельно для каждой региональной популяции (SNPRelate).
 #   2. Строит кривые затухания r^2 с расстоянием, подгоняет экспоненциальную
-#      модель и оценивает расстояние полузатухания LD - по всем SNP и без двух
-#      участков с длинными блоками гаплотипов (Ca4 и Ca1).
+#      модель и оценивает расстояние полузатухания LD - по всем SNP и без блоков
+#      Ca4 и Ca1 (участков с длинными блоками гаплотипов).
 #   3. Количественно описывает дрейф в регионах: разнообразие H_e, доля
 #      полиморфных SNP, приватные аллели, доля разнообразия, утраченного
 #      относительно TUR (F_i).
 #   4. Считает матрицу попарных F_ST между регионами.
-# Показатели пунктов 3 и 4 считаются дважды: по всем SNP и без двух участков.
+# Показатели пунктов 3 и 4 считаются дважды: по всем SNP и без блоков Ca4 и Ca1.
 #
 # Необходимые пакеты: data.table, ggplot2, SNPRelate
 # Запуск: Rscript scripts/03_ld_drift.R   (после 01_qc_filter.R)
@@ -35,9 +35,9 @@ REF_POP      <- "TUR"   # популяция центра происхожден
 DIST_BREAKS <- c(0, 1e3, 1e5, 5e5, 1e6, 2e6, 5e6, 1e7, 2e7, 6e7)
 DIST_LABELS <- c("<1 т.п.н.", "1-100 т.п.н.", "0.1-0.5", "0.5-1", "1-2", "2-5", "5-10", "10-20", ">20")
 
-# SNP вне двух участков с длинными блоками гаплотипов (Ca4 и Ca1)
+# SNP вне блоков Ca4 и Ca1
 outside_blocks <- !in_blocks(snp$chr, snp$pos)
-message(sprintf("SNP в двух участках с блоками гаплотипов: %d из %d", sum(!outside_blocks), nrow(snp)))
+message(sprintf("SNP в блоках Ca4 и Ca1: %d из %d", sum(!outside_blocks), nrow(snp)))
 
 # =============================================================================
 # 1. Попарное LD внутри популяций
@@ -75,7 +75,7 @@ groups  <- setNames(lapply(REGIONS, function(r) meta[region == r, sample]), REGI
 ld_list <- lapply(REGIONS, function(g) ld_for_group(groups[[g]], g))
 names(ld_list) <- REGIONS
 ld <- rbindlist(ld_list)
-# Тот же расчёт без двух участков с длинными блоками гаплотипов (Ca4 и Ca1)
+# Тот же расчёт без блоков Ca4 и Ca1
 ld_outside <- rbindlist(lapply(REGIONS, function(g) ld_for_group(groups[[g]], g, keep = outside_blocks)))
 snpgdsClose(gds)
 
@@ -111,7 +111,7 @@ decay_fit <- merge(linked, background, by = "group")[, {
 decay_fit <- merge(decay_fit, background, by = "group")
 decay_fit[, n_snp := sapply(as.character(group), function(g) attr(ld_list[[g]], "n_snp"))]
 
-# --- Без двух участков с блоками гаплотипов ---
+# --- Без блоков Ca4 и Ca1 ---
 linked_outside <- ld_outside[linked == TRUE]
 linked_outside[, bin := cut(dist, DIST_BREAKS, labels = DIST_LABELS, include.lowest = TRUE)]
 decay_outside <- linked_outside[, .(dist_mean = mean(dist), r2 = mean(r2), n_pairs = .N), keyby = .(group, bin)]
@@ -145,7 +145,7 @@ curve_outside[, r2 := r2_unlinked_outside + (r0_outside - r2_unlinked_outside) *
 p_decay <- ggplot(decay, aes(dist_mean, r2, colour = group)) +
   geom_line(data = curve, aes(dist, r2), linewidth = 0.5) +
   geom_point(aes(size = n_pairs), alpha = 0.9) +
-  # серым - те же оценки без двух участков с блоками гаплотипов
+  # серым - те же оценки без блоков Ca4 и Ca1
   geom_line(data = curve_outside, aes(dist, r2), colour = "grey35", linetype = "dashed", linewidth = 0.5) +
   geom_point(data = decay_outside, aes(dist_mean, r2), colour = "grey35", shape = 1, size = 1.8) +
   geom_hline(data = background, aes(yintercept = r2_unlinked, colour = group), linetype = "dotted") +
@@ -177,7 +177,7 @@ drift_stats <- function(sites) {
   }))
 }
 drift     <- drift_stats(seq_len(ncol(hap)))
-drift_out <- drift_stats(which(outside_blocks))                 # без двух участков
+drift_out <- drift_stats(which(outside_blocks))                 # без блоков Ca4 и Ca1
 drift[, he_out := drift_out$he]
 
 # F_i - доля разнообразия, утраченного регионом относительно TUR:
@@ -221,7 +221,7 @@ save_table(drift_table, "tab2_drift")
 # =============================================================================
 # 4. Попарные F_ST между регионами
 # =============================================================================
-# Оценка Хадсона; два варианта - по всем SNP и без двух участков.
+# Оценка Хадсона; два варианта - по всем SNP и без блоков Ca4 и Ca1.
 pair <- t(combn(REGIONS, 2))
 out  <- outside_blocks
 fst_pairs <- rbindlist(lapply(seq_len(nrow(pair)), function(i) {
@@ -238,7 +238,7 @@ saveRDS(fst_pairs, "results/data/fst_pairs.rds")
 # Рисунок: две матрицы рядом
 fst_long <- melt(fst_pairs, id.vars = c("pop1", "pop2"), value.name = "fst")
 fst_long[, variable := factor(variable, levels = c("fst", "fst_out"),
-                              labels = c("Все SNP", "Без двух участков (Ca4 и Ca1)"))]
+                              labels = c("Все SNP", "Без блоков Ca4 и Ca1"))]
 fst_sym <- rbind(fst_long, fst_long[, .(pop1 = pop2, pop2 = pop1, variable, fst)])
 fst_sym[, `:=`(pop1 = factor(pop1, levels = REGIONS), pop2 = factor(pop2, levels = rev(REGIONS)))]
 p_fst <- ggplot(fst_sym, aes(pop1, pop2, fill = fst)) +

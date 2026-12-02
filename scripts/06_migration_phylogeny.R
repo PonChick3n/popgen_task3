@@ -41,7 +41,7 @@ N_BOOT     <- 200      # число бутстреп-повторов для д�
 cnt   <- pop_counts(hap, meta$region)
 block <- make_blocks(snp$chr, snp$pos)         # блоки по 5 млн п.н. для складного ножа
 message("Блоков для складного ножа: ", length(unique(block)))
-outside_blocks <- !in_blocks(snp$chr, snp$pos) # SNP вне двух участков с блоками гаплотипов
+outside_blocks <- !in_blocks(snp$chr, snp$pos) # SNP вне блоков Ca4 и Ca1
 p <- cnt$p; n <- cnt$n
 p[n < MIN_LINES] <- NA                         # не используем сайты с малым числом линий
 
@@ -84,7 +84,7 @@ save_table(f3_min[, .(`Популяция C` = target, `Источник A` = so
 # дерево ((A, B), (C, D)) без потока генов между парами, то f4 = 0.
 # Значимое отклонение (|Z| > 3) означает, что такое дерево неверно: либо
 # топология другая, либо между ветвями был обмен генами.
-# Аргумент keep ограничивает расчёт частью SNP (без двух участков генома).
+# Аргумент keep ограничивает расчёт частью SNP (без блоков Ca4 и Ca1).
 f4_test <- function(a, b, c, d, keep = rep(TRUE, ncol(p))) {
   term <- (p[a, ] - p[b, ]) * (p[c, ] - p[d, ])
   jk <- block_jackknife(term[keep], block = block[keep])
@@ -113,7 +113,7 @@ f4_selected <- rbind(
   f4_test("TUR", "ETH", "UZB", "IND"), f4_test("MOR", "ETH", "UZB", "IND"), f4_test("LEB", "ETH", "UZB", "IND")
 )
 f4_selected[, p_value := 2 * pnorm(-abs(z))]
-# Те же тесты без двух участков с длинными блоками гаплотипов (Ca4 и Ca1)
+# Те же тесты без блоков Ca4 и Ca1
 f4_outside <- rbindlist(lapply(seq_len(nrow(f4_selected)), function(i)
   f4_selected[i, f4_test(A, B, C, D, keep = outside_blocks)]))
 f4_selected[, `:=`(f4_out = f4_outside$f4, z_out = f4_outside$z, p_out = 2 * pnorm(-abs(f4_outside$z)))]

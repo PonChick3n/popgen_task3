@@ -27,3 +27,7 @@ submission/
 
 # Исходники LaTeX хранятся локально
 *.tex
+
+# Копии рисунков для сборки отчёта и слайдов (оригиналы - в results/figures)
+report/figures/
+slides/figures/
