@@ -57,7 +57,7 @@ Rscript scripts/run_all.R
 Три входных файла перед запуском нужно положить в `data/` вручную:
 
 - `data/chickpea_142.recode.vcf.gz` (420 МБ) - матрица вариантов, выдаётся преподавателем;
-- `data/chickpea_data.xlsx` - таблица образцов (регион, тип семян, координаты), выдаётся преподавателем;
+- `data/chickpea_data.xlsx` - таблица образцов (регион, тип семян, координаты); копия лежит в `sources/`;
 - `data/reference/GCF_000331145.1_ASM33114v1_genomic.fna.gz` (145 МБ) - геном нута, скачивается с NCBI:
 
 ```bash
@@ -65,8 +65,7 @@ curl -o data/reference/GCF_000331145.1_ASM33114v1_genomic.fna.gz https://ftp.ncb
 ```
 
 Контрольная сумма генома - в `data/reference/md5checksums.txt`. Папка `results/data/` (промежуточные файлы)
-создаётся скриптами, папка `submission/` (копии для сдачи) дублирует
-`report.pdf`, `slides.pdf` и `scripts/`.
+создаётся скриптами.
 
 ## Главное о данных
 
