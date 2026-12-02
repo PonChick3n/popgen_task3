@@ -7,8 +7,8 @@
 
 | Папка / файл | Содержимое |
 |---|---|
-| `report/report.pdf` | Отчёт |
-| `slides/slides.pdf` | Презентация для защиты |
+| `report.pdf` | Отчёт |
+| `slides.pdf` | Презентация для защиты |
 | `scripts/` | Код анализа на R, по одному скрипту на этап |
 | `data/` | Входные данные: VCF, таблица образцов, аннотация и геном (NCBI) |
 | `results/figures/` | Все рисунки (PDF и PNG) |
@@ -66,7 +66,7 @@ curl -o data/reference/GCF_000331145.1_ASM33114v1_genomic.fna.gz https://ftp.ncb
 
 Контрольная сумма генома - в `data/reference/md5checksums.txt`. Папка `results/data/` (промежуточные файлы)
 создаётся скриптами, папка `submission/` (копии для сдачи) дублирует
-`report/report.pdf`, `slides/slides.pdf` и `scripts/`.
+`report.pdf`, `slides.pdf` и `scripts/`.
 
 ## Главное о данных
 
