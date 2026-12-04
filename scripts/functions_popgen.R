@@ -9,7 +9,7 @@
 #   1. Число аллелей по популяциям
 #   2. Разнообразие и F_ST (оценка Хадсона)
 #   3. Спектр частот (SFS) с приведением к общему размеру выборки
-#   4. Оценки тета и тесты нейтральности (D Таджимы, H Фэя и Ву)
+#   4. Оценки тета и тесты нейтральности (D Таджимы, нормированный H Фэя и Ву)
 #   5. Блочный складной нож (block jackknife) для стандартных ошибок f3, f4 и D
 #   6. Скользящие окна вдоль хромосом
 #
@@ -74,8 +74,12 @@ project_sites <- function(k, n, m) {
 #   theta_W = S / a1                              (Уоттерсон)
 #   pi      = sum( 2 i (m - i) / (m (m - 1)) * xi )   (среднее число попарных различий)
 #   theta_H = sum( 2 i^2 / (m (m - 1)) * xi )         (Фэй и Ву)
+#   theta_L = sum( i * xi ) / (m - 1)                 (Цзэн и др.)
 #   D Таджимы  = (pi - theta_W) / sqrt(e1 S + e2 S (S - 1))
-#   H Фэя и Ву = pi - theta_H
+#   H Фэя и Ву = (pi - theta_H) / sqrt(Var(pi - theta_H))   (нормированный, Zeng et al., 2006)
+# Так как theta_H = 2 theta_L - pi, то pi - theta_H = 2 (pi - theta_L), и
+# нормированный H равен (pi - theta_L) / sqrt(Var(pi - theta_L)).
+# Без нормировки разность pi - theta_H растёт с числом SNP в окне.
 neutrality_stats <- function(xi) {
   m <- length(xi) + 1
   i <- 1:(m - 1)
@@ -94,10 +98,20 @@ neutrality_stats <- function(xi) {
   e1 <- c1 / a1
   e2 <- c2 / (a1^2 + a2)
   tajima_d <- (pi_hat - theta_w) / sqrt(e1 * S + e2 * S * (S - 1))
-  if (S < 3) tajima_d <- NA_real_                   # слишком мало сайтов
 
+  # Дисперсия (pi - theta_L) для нормированного H (Zeng et al., 2006, формула 12);
+  # тета и тета^2 оцениваются по S, как в D Таджимы
+  theta_l  <- sum(i * xi) / (m - 1)
+  theta_sq <- S * (S - 1) / (a1^2 + a2)             # оценка тета^2
+  b_next   <- sum(1 / (1:m)^2)                      # сумма 1/i^2 до m включительно
+  var_h <- (m - 2) / (6 * (m - 1)) * theta_w +
+    (18 * m^2 * (3 * m + 2) * b_next - (88 * m^3 + 9 * m^2 - 13 * m + 6)) /
+    (9 * m * (m - 1)^2) * theta_sq
+  fay_wu_h <- (pi_hat - theta_l) / sqrt(var_h)
+
+  if (S < 3) { tajima_d <- NA_real_; fay_wu_h <- NA_real_ }   # слишком мало сайтов
   c(S = S, theta_w = theta_w, pi = pi_hat, theta_h = theta_h,
-    tajima_d = tajima_d, fay_wu_h = pi_hat - theta_h)
+    tajima_d = tajima_d, fay_wu_h = fay_wu_h)
 }
 
 # ---- 5. Блочный складной нож -------------------------------------------------

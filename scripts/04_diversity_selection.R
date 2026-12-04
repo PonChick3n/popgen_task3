@@ -4,8 +4,8 @@
 # Что делает скрипт:
 #   1. Считает в скользящих окнах нуклеотидное разнообразие pi, тета Уоттерсона
 #      и D Таджимы для каждой региональной популяции.
-#   2. Выполняет H-тест Фэя и Ву; предковым считается аллель, преобладающий
-#      в популяции Плодородного полумесяца (TUR).
+#   2. Выполняет H-тест Фэя и Ву (нормированный H); предковым считается аллель,
+#      преобладающий в популяции Плодородного полумесяца (TUR).
 #   3. Сканирует геном по F_ST (каждый регион против TUR) и по снижению
 #      разнообразия ROD = 1 - pi_регион / pi_TUR.
 #   4. Выделяет окна-кандидаты на действие регионального отбора.
@@ -95,8 +95,9 @@ win_div[, `:=`(pi_mb = pi / ((end - start) / 1e6), theta_w_mb = theta_w / ((end 
 # в данных нет, поэтому, согласно заданию, предковым считаем аллель,
 # преобладающий в TUR; производным - второй аллель. Сайты, где в TUR меньше
 # M_PROJ линий или частота ровно 0.5, исключаются. Сама TUR не тестируется.
-# H = pi - theta_H: H < 0 - избыток производных аллелей высокой частоты.
-# Как и pi, H приводится на 1 млн п.н.
+# H = (pi - theta_H) / sqrt(Var(pi - theta_H)): H < 0 - избыток производных
+# аллелей высокой частоты. Нормировка на дисперсию (Zeng et al., 2006) нужна,
+# чтобы значения в окнах с разным числом SNP были сопоставимы.
 p_ref <- cnt$p[REF_POP, ]
 polarised <- cnt$n[REF_POP, ] >= M_PROJ & p_ref != 0.5
 ancestral_is_alt <- p_ref > 0.5
@@ -113,20 +114,22 @@ proj_derived <- lapply(setNames(h_regions, h_regions), function(r) {
 h_genome <- rbindlist(lapply(h_regions, function(r) {
   P <- proj_derived[[r]]
   ok <- !is.na(P[, 1])
-  st <- neutrality_stats(colSums(P[ok, 2:M_PROJ]))
-  data.table(region = r, S = st["S"], pi = st["pi"], theta_h = st["theta_h"], h = st["fay_wu_h"])
+  st     <- neutrality_stats(colSums(P[ok, 2:M_PROJ]))
+  st_out <- neutrality_stats(colSums(P[ok & outside_blocks, 2:M_PROJ]))   # без блоков Ca4 и Ca1
+  data.table(region = r, S = st["S"], pi = st["pi"], theta_h = st["theta_h"], h = st["fay_wu_h"],
+             h_out = st_out["fay_wu_h"])
 }))
 h_table <- h_genome[, .(Регион = region, `S` = round(S, 1),
                         `pi на 1 млн п.н.` = round(pi / GENOME_MB, 3),
                         `тета_H на 1 млн п.н.` = round(theta_h / GENOME_MB, 3),
-                        `H на 1 млн п.н.` = round(h / GENOME_MB, 3))]
+                        `H Фэя и Ву (нормированный)` = round(h, 2),
+                        `H без блоков` = round(h_out, 2))]
 print(h_table)
 save_table(h_table, "tab3_fay_wu_h")
 
 win_h <- rbindlist(lapply(h_regions, function(r)
   cbind(windows, region = r, window_stats(proj_derived[[r]]))))
 win_h[, region := factor(region, levels = REGIONS)]
-win_h[, h_mb := fay_wu_h / ((end - start) / 1e6)]
 
 # =============================================================================
 # 3. Сканирование F_ST и ROD (каждый регион против TUR)
@@ -179,7 +182,7 @@ scan[, candidate := !is.na(fst) & fst >= fst_cut & !is.na(rod) & rod >= rod_cut]
 
 # Добавляем D Таджимы и H для тех же окон
 scan <- merge(scan, win_div[, .(chr, start, region, tajima_d)], by = c("chr", "start", "region"), all.x = TRUE)
-scan <- merge(scan, win_h[, .(chr, start, region, h_mb)], by = c("chr", "start", "region"), all.x = TRUE)
+scan <- merge(scan, win_h[, .(chr, start, region, fay_wu_h)], by = c("chr", "start", "region"), all.x = TRUE)
 setorder(scan, region, chr, start)
 
 # Соседние (перекрывающиеся) окна-кандидаты объединяем в один участок
@@ -188,7 +191,7 @@ cand[, run := cumsum(c(TRUE, diff(start) > WIN_STEP)), by = .(region, chr)]
 candidates <- cand[, .(start = min(start), end = max(end), n_windows = .N,
                        fst_max = max(fst), rod_max = max(rod),
                        tajima_d_min = suppressWarnings(min(tajima_d, na.rm = TRUE)),
-                       h_min = suppressWarnings(min(h_mb, na.rm = TRUE))),
+                       h_min = suppressWarnings(min(fay_wu_h, na.rm = TRUE))),
                    by = .(region, chr, run)]
 candidates[!is.finite(tajima_d_min), tajima_d_min := NA]
 candidates[!is.finite(h_min), h_min := NA]
@@ -206,7 +209,7 @@ save_table(candidates[, .(Регион = region, Хромосома = chr,
                           `Начало, млн п.н.` = start / 1e6, `Конец, млн п.н.` = end / 1e6,
                           `Число SNP` = n_snp, `F_ST макс.` = round(fst_max, 2),
                           `ROD макс.` = round(rod_max, 2), `D Таджимы мин.` = round(tajima_d_min, 2),
-                          `H мин., на 1 млн п.н.` = round(h_min, 2))], "tab3_candidate_regions")
+                          `H Фэя и Ву мин.` = round(h_min, 2))], "tab3_candidate_regions")
 
 scan_summary <- merge(scan_genome,
                       scan[!is.na(fst), .(windows = .N, fst_cut = fst_cut[1], rod_cut = rod_cut[1],
@@ -224,7 +227,7 @@ save_table(scan_table, "tab3_scan_summary")
 save_table(win_div[, .(chr, start, end, region, n_used, S = round(S, 2), theta_w = round(theta_w, 3),
                        pi = round(pi, 3), tajima_d = round(tajima_d, 3))], "tab3_windows_diversity")
 save_table(scan[, .(chr, start, end, region, n_both, fst = round(fst, 3), rod = round(rod, 3),
-                    tajima_d = round(tajima_d, 3), h_mb = round(h_mb, 3), candidate)],
+                    tajima_d = round(tajima_d, 3), fay_wu_h = round(fay_wu_h, 3), candidate)],
            "tab3_windows_fst_rod")
 
 # =============================================================================
@@ -266,11 +269,11 @@ p_d <- ggplot(add_runs(win_div[!is.na(tajima_d)]), aes(mid / 1e6, tajima_d, colo
   geom_line(linewidth = 0.45) + geom_point(size = 0.6) +
   chr_facets + x_mb + region_colours + track_theme + labs(y = "D Таджимы")
 # --- H Фэя и Ву по хромосомам ---
-p_h <- ggplot(add_runs(win_h[!is.na(h_mb)]), aes(mid / 1e6, h_mb, colour = region, group = run)) +
+p_h <- ggplot(add_runs(win_h[!is.na(fay_wu_h)]), aes(mid / 1e6, fay_wu_h, colour = region, group = run)) +
   chr_extent + geom_hline(yintercept = 0, colour = "grey40") +
   geom_line(linewidth = 0.45) + geom_point(size = 0.6) +
   chr_facets + x_mb + scale_colour_manual(values = REGION_COL, guide = "none") +
-  track_theme + labs(y = "H Фэя и Ву, на 1 млн п.н.", caption = "Позиция на хромосоме, млн п.н.") +
+  track_theme + labs(y = "H Фэя и Ву", caption = "Позиция на хромосоме, млн п.н.") +
   theme(plot.caption = element_text(hjust = 0.5, size = 10))
 save_plot(p_d / p_h + plot_layout(guides = "collect") + plot_annotation(tag_levels = list(c("А", "Б"))),
           "fig3_tajima_fay_wu", width = 11, height = 5)

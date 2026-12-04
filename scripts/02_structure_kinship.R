@@ -6,7 +6,10 @@
 #   2. Анализ главных компонент (PCA, пакет SNPRelate).
 #   3. Анализ примеси предковых популяций по модели ADMIXTURE
 #      (алгоритм sNMF, пакет LEA), выбор числа кластеров K.
-#   4. Матрица родства (IBS и коэффициент родства бета Вейра-Гуде),
+#   4. Проверяет связь главных компонент и кластеров с техническими
+#      показателями (глубина покрытия, доля пропусков) и с гаплотипами
+#      блоков Ca4 и Ca1.
+#   5. Матрица родства (IBS и коэффициент родства бета Вейра-Гуде),
 #      тепловая карта и граф сети родства.
 #
 # Проверка на "бутылочное горлышко" (D Таджимы и затухание LD с блоками Ca4 и Ca1
@@ -18,6 +21,7 @@
 # =============================================================================
 
 source("scripts/00_config.R")
+source("scripts/functions_popgen.R")
 suppressPackageStartupMessages({
   library(SNPRelate)   # LD-прореживание, PCA, IBS
   library(LEA)         # sNMF - оценка коэффициентов примеси (аналог ADMIXTURE)
@@ -259,7 +263,125 @@ save_table(cbind(pcs[, .(sample, region, subtype, PC1, PC2, PC3, PC4)], round(q_
            "tab1_sample_pca_q")
 
 # =============================================================================
-# 5. Матрица родства
+# 5. Технические показатели и гаплотипы блоков Ca4 и Ca1
+# =============================================================================
+# Компонента или кластер могут отражать не происхождение образца, а качество
+# его данных. Проверяем два показателя: среднюю глубину покрытия и долю
+# пропусков образца среди отфильтрованных SNP (пропуски здесь - в основном
+# замаскированные "гетерозиготы"). Корреляции считаем внутри регионов (после
+# вычитания средних по региону); при расчёте p учитываем, что из каждой
+# величины вычтено шесть средних.
+cor_test_within_region <- function(x, y, region) {
+  r  <- cor(x - ave(x, region), y - ave(y, region))
+  df <- length(x) - nlevels(droplevels(region)) - 1
+  c(r = r, p = 2 * pt(-abs(r) * sqrt(df / (1 - r^2)), df))
+}
+# Кластер без привязки к региону при K = 4 (зелёный на рисунке): тот, у которого
+# наибольшая из средних долей по регионам самая низкая. Если он преобладает
+# хотя бы в одном регионе, предположение нарушено - останавливаемся.
+region_q_max <- sapply(as.data.table(q_show), function(q) max(tapply(q, meta$region, mean)))
+NO_REGION <- names(which.min(region_q_max))
+stopifnot(region_q_max[NO_REGION] < 0.5, !NO_REGION %in% dominant[, names(which.max(table(cluster))), by = region]$V1)
+tech <- cbind(pcs[, .(sample, region, subtype, depth, miss = miss_filtered, PC1, PC2, PC3, PC4)],
+              q_no_region = q_show[, NO_REGION], in_cluster = dominant$cluster == NO_REGION)
+tech_cor <- rbindlist(lapply(c(paste0("PC", 1:4), "q_no_region"), function(v) {
+  dp <- cor_test_within_region(tech[[v]], tech$depth, tech$region)
+  ms <- cor_test_within_region(tech[[v]], tech$miss, tech$region)
+  data.table(Величина = ifelse(v == "q_no_region", "Доля кластера без привязки к региону", v),
+             `r с глубиной покрытия` = round(dp["r"], 2), `p (глубина)` = signif(dp["p"], 2),
+             `r с долей пропусков` = round(ms["r"], 2), `p (пропуски)` = signif(ms["p"], 2))
+}))
+print(tech_cor)
+save_table(tech_cor, "tab1_pc_technical")
+
+# Гаплотипы блоков. В каждом блоке образцы делим на две группы иерархической
+# кластеризацией по доле несовпадающих аллелей; гаплотип, более близкий к
+# референсному геному (меньше альтернативных аллелей), называем "реф.",
+# второй - "альт.". Различающими считаем SNP с разницей частот между группами > 0.8.
+block_haplotypes <- function(chr_name) {
+  x  <- hap[, in_blocks(snp$chr, snp$pos) & snp$chr == chr_name]
+  x0 <- !is.na(x) & x == 0; x1 <- !is.na(x) & x == 1
+  mismatch <- (x0 %*% t(x1) + x1 %*% t(x0)) / ((x0 | x1) %*% t(x0 | x1))
+  grp <- cutree(hclust(as.dist(mismatch), method = "average"), 2)
+  alt_freq <- sapply(1:2, function(g) colMeans(x[grp == g, ], na.rm = TRUE))
+  ref_grp <- which.min(colMeans(alt_freq))
+  distinct <- abs(alt_freq[, 1] - alt_freq[, 2]) > 0.8
+  list(haplotype = ifelse(grp == ref_grp, "реф.", "альт."), n_snp = ncol(x), n_distinct = sum(distinct),
+       miss_distinct = rowMeans(is.na(x[, distinct])))
+}
+hb <- lapply(setNames(HAPLO_BLOCKS$chr, HAPLO_BLOCKS$chr), block_haplotypes)
+haplo_table <- rbindlist(lapply(names(hb), function(b) {
+  d <- data.table(region = meta$region, haplotype = hb[[b]]$haplotype, miss = hb[[b]]$miss_distinct)
+  out <- dcast(d, haplotype ~ region, fun.aggregate = length, value.var = "miss")
+  cbind(Блок = b, `SNP в блоке` = hb[[b]]$n_snp, `Различающих SNP` = hb[[b]]$n_distinct,
+        merge(d[, .(Образцов = .N, `Доля пропусков на различающих SNP` = round(mean(miss), 2)), keyby = haplotype],
+              out, by = "haplotype"))
+}))
+setnames(haplo_table, "haplotype", "Гаплотип")
+print(haplo_table)
+save_table(haplo_table, "tab1_block_haplotypes")
+
+# Чем отличаются образцы кластера без привязки к региону
+tech[, combo := paste(hb$Ca4$haplotype, hb$Ca1$haplotype)]      # сочетание гаплотипов двух блоков
+cluster_combo <- tech[in_cluster == TRUE, names(which.max(table(combo)))]
+
+# Сводится ли кластер к блокам: те же сравнения по SNP вне блоков Ca4 и Ca1
+outside_blocks <- !in_blocks(snp$chr, snp$pos)
+hap_out <- hap[, outside_blocks]
+tech[, `:=`(cluster = dominant$cluster, miss_out = rowMeans(is.na(hap_out)))]
+# Доля референсных аллелей среди известных генотипов - по кластерам
+ref_share <- sapply(split(seq_len(nrow(hap_out)), tech$cluster), function(i) mean(hap_out[i, ] == 0, na.rm = TRUE))
+# F_ST (оценка Хадсона) между образцами кластера и остальными неэфиопскими
+# образцами; Эфиопию не берём, чтобы её обособленность не влияла на оценку
+not_eth <- meta$region != "ETH"
+cnt_cl <- pop_counts(hap_out[not_eth, ], ifelse(tech$in_cluster[not_eth], "cluster", "other"))
+fst_cluster <- fst_hudson(cnt_cl$k["cluster", ], cnt_cl$n["cluster", ], cnt_cl$k["other", ], cnt_cl$n["other", ])
+# PCA по прореженным SNP без блоков: сохраняются ли компоненты
+pruned_in_blocks <- in_blocks(snp$chr, snp$pos)[match(pruned_ids, snp$id)]
+pca_out <- snpgdsPCA(gds, snp.id = pruned_ids[!pruned_in_blocks], autosome.only = FALSE, maf = NaN,
+                     missing.rate = NaN, num.thread = 2, verbose = FALSE)
+stopifnot(identical(pca_out$sample.id, pca$sample.id))
+pc_out_cor <- abs(cor(pca$eigenvect[, 1:2], pca_out$eigenvect[, 1:2]))   # знак компоненты произволен
+# SNP вне блоков, сцепленные с гаплотипами блоков (r^2 > 0.5 хотя бы с одним)
+r2_to_blocks <- sapply(hb, function(b) cor(hap_out, as.integer(b$haplotype == "реф."), use = "pairwise.complete.obs")^2)
+r2_haplo <- function(pc, b) summary(lm(tech[[pc]] ~ hb[[b]]$haplotype))$r.squared
+cluster_tech <- data.table(
+  Показатель = c("Образцов в кластере без привязки к региону",
+                 "Средняя доля пропусков: кластер", "Средняя доля пропусков: остальные образцы",
+                 "Средняя глубина покрытия: кластер", "Средняя глубина покрытия: остальные образцы",
+                 sprintf("Образцов с сочетанием гаплотипов Ca4 %s и Ca1 %s",
+                         strsplit(cluster_combo, " ")[[1]][1], strsplit(cluster_combo, " ")[[1]][2]),
+                 "Из них в кластере", "Образцов кластера с другим сочетанием",
+                 "R^2: PC1 ~ сочетание гаплотипов блоков", "R^2: PC2 ~ сочетание гаплотипов блоков",
+                 "R^2: PC3 ~ сочетание гаплотипов блоков",
+                 "R^2: PC1 ~ гаплотип блока Ca4", "R^2: PC1 ~ гаплотип блока Ca1",
+                 "Прореженных SNP всего", "Из них в блоках Ca4 и Ca1",
+                 "SNP вне блоков", "Из них с r^2 > 0.5 к гаплотипу одного из блоков",
+                 "Доля пропусков вне блоков: кластер", "Доля пропусков вне блоков: остальные образцы",
+                 paste0("Доля референсных аллелей вне блоков: ",
+                        ifelse(names(ref_share) == NO_REGION, "кластер без привязки к региону",
+                               paste("кластер", names(ref_share)))),
+                 "F_ST вне блоков: кластер против остальных неэфиопских образцов",
+                 "PCA без SNP блоков: |r| PC1 с исходной PC1", "PCA без SNP блоков: |r| PC2 с исходной PC2",
+                 "PCA без SNP блоков: R^2 (регион) для PC1"),
+  Значение = round(c(sum(tech$in_cluster),
+                     tech[in_cluster == TRUE, mean(miss)], tech[in_cluster == FALSE, mean(miss)],
+                     tech[in_cluster == TRUE, mean(depth)], tech[in_cluster == FALSE, mean(depth)],
+                     sum(tech$combo == cluster_combo), tech[combo == cluster_combo, sum(in_cluster)],
+                     tech[combo != cluster_combo, sum(in_cluster)],
+                     sapply(c("PC1", "PC2", "PC3"), function(pc) summary(lm(tech[[pc]] ~ tech$combo))$r.squared),
+                     r2_haplo("PC1", "Ca4"), r2_haplo("PC1", "Ca1"),
+                     length(pruned_ids), sum(pruned_in_blocks),
+                     sum(outside_blocks), sum(apply(r2_to_blocks, 1, max, na.rm = TRUE) > 0.5),
+                     tech[in_cluster == TRUE, mean(miss_out)], tech[in_cluster == FALSE, mean(miss_out)],
+                     ref_share, fst_cluster, pc_out_cor[1, 1], pc_out_cor[2, 2],
+                     summary(lm(pca_out$eigenvect[, 1] ~ pcs$region))$r.squared), 3)
+)
+print(cluster_tech)
+save_table(cluster_tech, "tab1_cluster_technical")
+
+# =============================================================================
+# 6. Матрица родства
 # =============================================================================
 # IBS - доля совпадающих аллелей у пары образцов (identity by state).
 ibs <- snpgdsIBS(gds, snp.id = pruned_ids, autosome.only = FALSE, maf = NaN, missing.rate = NaN,

@@ -6,6 +6,7 @@
 #   2. f4-статистика: тест древовидности для четвёрок популяций.
 #   3. ABBA-BABA (статистика D Паттерсона): тест на интрогрессию; предковым
 #      считается аллель, преобладающий в TUR.
+#      f3, целевые f4 и D считаются дважды: по всем SNP и без блоков Ca4 и Ca1.
 #   4. Тест Мантеля на изоляцию расстоянием.
 #   5. Филогенетическое дерево максимального правдоподобия с двухпараметрической
 #      моделью Кимуры (K80/K2P) и бутстреп-поддержкой.
@@ -53,29 +54,40 @@ p[n < MIN_LINES] <- NA                         # не используем са�
 # a и b и f3 < 0. Значимо отрицательное f3 (Z < -3) - доказательство примеси.
 # Положительное f3 примеси не исключает: его даёт и сильный дрейф в C.
 # Поправка на конечную выборку: вычитаем c(1 - c) / (n_C - 1).
-f3_test <- function(target, a, b) {
+# Аргумент keep ограничивает расчёт частью SNP (без блоков Ca4 и Ca1).
+f3_test <- function(target, a, b, keep = rep(TRUE, ncol(p))) {
   term <- (p[target, ] - p[a, ]) * (p[target, ] - p[b, ]) -
     p[target, ] * (1 - p[target, ]) / (n[target, ] - 1)
-  jk <- block_jackknife(term, block = block)
+  jk <- block_jackknife(term[keep], block = block[keep])
   data.table(target = target, source1 = a, source2 = b, f3 = jk["estimate"], se = jk["se"], z = jk["z"])
 }
-f3 <- rbindlist(lapply(REGIONS, function(target) {
-  src <- combn(setdiff(REGIONS, target), 2)
-  rbindlist(lapply(seq_len(ncol(src)), function(i) f3_test(target, src[1, i], src[2, i])))
-}))
-f3[, p_value := pnorm(z)]                      # односторонний тест: f3 < 0
-setorder(f3, z)
+# Все 60 тестов: каждая популяция как возможная смесь каждой пары остальных
+f3_all <- function(keep = rep(TRUE, ncol(p))) {
+  out <- rbindlist(lapply(REGIONS, function(target) {
+    src <- combn(setdiff(REGIONS, target), 2)
+    rbindlist(lapply(seq_len(ncol(src)), function(i) f3_test(target, src[1, i], src[2, i], keep)))
+  }))
+  out[, p_value := pnorm(z)]                   # односторонний тест: f3 < 0
+  setorder(out, z)
+  out
+}
+f3 <- f3_all()
+f3_outside <- f3_all(outside_blocks)           # то же без блоков Ca4 и Ca1
 f3_table <- f3[, .(`Популяция C` = target, `Источник A` = source1, `Источник B` = source2,
                    f3 = round(f3, 4), `Ст. ошибка` = round(se, 4), Z = round(z, 2),
                    `p (f3 < 0)` = signif(p_value, 2))]
 print(head(f3_table, 12))
 save_table(f3_table, "tab5_f3")
 
-# Для каждой популяции - самое отрицательное f3
-f3_min <- f3[, .SD[1], by = target][match(REGIONS, target)]
-save_table(f3_min[, .(`Популяция C` = target, `Источник A` = source1, `Источник B` = source2,
-                      `f3 мин.` = round(f3, 4), Z = round(z, 2), `p (f3 < 0)` = signif(p_value, 2))],
-           "tab5_f3_min")
+# Для каждой популяции - тест с наименьшим Z (самое убедительное f3 < 0),
+# по всем SNP и без блоков Ca4 и Ca1
+f3_min <- rbind(cbind(`Набор SNP` = "все SNP", f3[, .SD[1], by = target][match(REGIONS, target)]),
+                cbind(`Набор SNP` = "без блоков", f3_outside[, .SD[1], by = target][match(REGIONS, target)]))
+f3_min_table <- f3_min[, .(`Набор SNP`, `Популяция C` = target, `Источник A` = source1, `Источник B` = source2,
+                           `f3 (тест с наименьшим Z)` = round(f3, 4), `Z мин.` = round(z, 2),
+                           `p (f3 < 0)` = signif(p_value, 2))]
+print(f3_min_table)
+save_table(f3_min_table, "tab5_f3_min")
 
 # =============================================================================
 # 2. f4-статистика
@@ -143,11 +155,11 @@ derived <- p                                                   # частоты 
 derived[, p_ref > 0.5] <- 1 - derived[, p_ref > 0.5]
 derived[, !polarised] <- NA
 
-d_test <- function(p1, p2, p3) {
-  abba <- (1 - derived[p1, ]) * derived[p2, ] * derived[p3, ]
-  baba <- derived[p1, ] * (1 - derived[p2, ]) * derived[p3, ]
-  bbaa <- derived[p1, ] * derived[p2, ] * (1 - derived[p3, ])
-  jk <- block_jackknife(abba - baba, abba + baba, block)
+d_test <- function(p1, p2, p3, keep = rep(TRUE, ncol(derived))) {
+  abba <- ((1 - derived[p1, ]) * derived[p2, ] * derived[p3, ])[keep]
+  baba <- (derived[p1, ] * (1 - derived[p2, ]) * derived[p3, ])[keep]
+  bbaa <- (derived[p1, ] * derived[p2, ] * (1 - derived[p3, ]))[keep]
+  jk <- block_jackknife(abba - baba, abba + baba, block[keep])
   data.table(P1 = p1, P2 = p2, P3 = p3, BBAA = sum(bbaa, na.rm = TRUE), ABBA = sum(abba, na.rm = TRUE),
              BABA = sum(baba, na.rm = TRUE), D = jk["estimate"], se = jk["se"], z = jk["z"])
 }
@@ -155,18 +167,24 @@ d_test <- function(p1, p2, p3) {
 # P1 и P2 делят больше всего производных аллелей (максимум BBAA); P1 и P2
 # упорядочиваем так, чтобы D >= 0 (как в программе Dsuite).
 trios <- combn(setdiff(REGIONS, REF_POP), 3)
-abba_baba <- rbindlist(lapply(seq_len(ncol(trios)), function(i) {
-  t3 <- trios[, i]
-  variants <- rbind(d_test(t3[1], t3[2], t3[3]), d_test(t3[1], t3[3], t3[2]), d_test(t3[2], t3[3], t3[1]))
-  best <- variants[which.max(BBAA)]
-  if (best$D < 0) best <- d_test(best$P2, best$P1, best$P3)
-  best
-}))
-abba_baba[, p_value := 2 * pnorm(-abs(z))]
-setorder(abba_baba, -z)
-abba_table <- abba_baba[, .(P1, P2, P3, BBAA = round(BBAA, 1), ABBA = round(ABBA, 1), BABA = round(BABA, 1),
-                            D = round(D, 3), `Ст. ошибка` = round(se, 3), Z = round(z, 2),
-                            p = signif(p_value, 2))]
+d_all <- function(keep = rep(TRUE, ncol(derived))) {
+  out <- rbindlist(lapply(seq_len(ncol(trios)), function(i) {
+    t3 <- trios[, i]
+    variants <- rbind(d_test(t3[1], t3[2], t3[3], keep), d_test(t3[1], t3[3], t3[2], keep),
+                      d_test(t3[2], t3[3], t3[1], keep))
+    best <- variants[which.max(BBAA)]
+    if (best$D < 0) best <- d_test(best$P2, best$P1, best$P3, keep)
+    best
+  }))
+  out[, p_value := 2 * pnorm(-abs(z))]
+  setorder(out, -z)
+  out
+}
+# По всем SNP и без блоков Ca4 и Ca1
+abba_baba <- rbind(cbind(`Набор SNP` = "все SNP", d_all()), cbind(`Набор SNP` = "без блоков", d_all(outside_blocks)))
+abba_table <- abba_baba[, .(`Набор SNP`, P1, P2, P3, BBAA = round(BBAA, 1), ABBA = round(ABBA, 1),
+                            BABA = round(BABA, 1), D = round(D, 3), `Ст. ошибка` = round(se, 3),
+                            Z = round(z, 2), p = signif(p_value, 2))]
 print(abba_table)
 save_table(abba_table, "tab5_abba_baba")
 
