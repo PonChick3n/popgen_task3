@@ -1,18 +1,12 @@
-# =============================================================================
 # 04_diversity_selection.R - Этап 3. Сканирование нейтральности и отбора
 #
-# Что делает скрипт:
-#   1. Считает в скользящих окнах нуклеотидное разнообразие pi, тета Уоттерсона
-#      и D Таджимы для каждой региональной популяции.
-#   2. Выполняет H-тест Фэя и Ву (нормированный H); предковым считается аллель,
-#      преобладающий в популяции Плодородного полумесяца (TUR).
-#   3. Сканирует геном по F_ST (каждый регион против TUR) и по снижению
-#      разнообразия ROD = 1 - pi_регион / pi_TUR.
-#   4. Выделяет окна-кандидаты на действие регионального отбора.
+# 1. pi, тета Уоттерсона и D Таджимы в скользящих окнах для каждого региона.
+# 2. H-тест Фэя и Ву (нормированный H), предковый аллель - преобладающий в TUR.
+# 3. Сканирование генома по F_ST (регион против TUR) и ROD = 1 - pi_регион / pi_TUR.
+# 4. Окна-кандидаты на действие регионального отбора.
 #
 # Необходимые пакеты: data.table, ggplot2, patchwork
 # Запуск: Rscript scripts/04_diversity_selection.R   (после 01_qc_filter.R)
-# =============================================================================
 
 source("scripts/00_config.R")
 source("scripts/functions_popgen.R")
@@ -24,35 +18,28 @@ snp  <- dat$snp
 meta <- dat$meta
 
 # ---- Параметры --------------------------------------------------------------
-M_PROJ      <- 12      # общий размер выборки (линий), к которому приводятся все регионы
-WIN_WIDTH   <- 5e6     # ширина окна, п.н.
-WIN_STEP    <- 2.5e6   # шаг окна, п.н.
-MIN_SEG     <- 5       # минимум полиморфных сайтов в окне для D и H
-MIN_SNP_FST <- 5       # минимум SNP в окне для F_ST и ROD
-REF_POP     <- "TUR"   # популяция центра происхождения (прокси предкового состояния)
-FST_TOP     <- 0.95    # квантиль F_ST для окон-кандидатов
-ROD_TOP     <- 0.75    # квантиль ROD для окон-кандидатов
+M_PROJ      <- 12
+WIN_WIDTH   <- 5e6
+WIN_STEP    <- 2.5e6
+MIN_SEG     <- 5
+MIN_SNP_FST <- 5
+REF_POP     <- "TUR"
+FST_TOP     <- 0.95
+ROD_TOP     <- 0.75
 GENOME_MB   <- sum(CHROM$length) / 1e6
 
 cnt   <- pop_counts(hap, meta$region)
 
-# Окна и списки SNP, попадающих в каждое окно
 windows <- make_windows(CHROM, WIN_WIDTH, WIN_STEP)
 win_snps <- lapply(seq_len(nrow(windows)), function(w)
   which(snp$chr == windows$chr[w] & snp$pos > windows$start[w] & snp$pos <= windows$end[w]))
 windows[, n_snp := lengths(win_snps)]
 windows[, chr := factor(chr, levels = CHROM$chr)]
 
-# =============================================================================
-# 1. pi, тета Уоттерсона и D Таджимы
-# =============================================================================
-# Каждый сайт приводится к выборке из M_PROJ линий (гипергеометрическая
-# проекция), поэтому оценки регионов с разным числом образцов сопоставимы.
+# ---- 1. pi, тета Уоттерсона и D Таджимы ----
 proj <- lapply(setNames(REGIONS, REGIONS), function(r) project_sites(cnt$k[r, ], cnt$n[r, ], M_PROJ))
 
 # --- По всему геному ---
-# Второй вариант - без блоков Ca4 и Ca1:
-# он показывает, на чём держится знак D.
 outside_blocks <- !in_blocks(snp$chr, snp$pos)
 genome_stats <- rbindlist(lapply(REGIONS, function(r) {
   P <- proj[[r]]
@@ -85,19 +72,9 @@ window_stats <- function(P) {
 win_div <- rbindlist(lapply(REGIONS, function(r)
   cbind(windows, region = r, window_stats(proj[[r]]))))
 win_div[, region := factor(region, levels = REGIONS)]
-# Плотность на 1 млн п.н. окна
 win_div[, `:=`(pi_mb = pi / ((end - start) / 1e6), theta_w_mb = theta_w / ((end - start) / 1e6))]
 
-# =============================================================================
-# 2. H-тест Фэя и Ву
-# =============================================================================
-# Для теста нужно знать, какой аллель предковый. Внешней группы (дикого вида)
-# в данных нет, поэтому, согласно заданию, предковым считаем аллель,
-# преобладающий в TUR; производным - второй аллель. Сайты, где в TUR меньше
-# M_PROJ линий или частота ровно 0.5, исключаются. Сама TUR не тестируется.
-# H = (pi - theta_H) / sqrt(Var(pi - theta_H)): H < 0 - избыток производных
-# аллелей высокой частоты. Нормировка на дисперсию (Zeng et al., 2006) нужна,
-# чтобы значения в окнах с разным числом SNP были сопоставимы.
+# ---- 2. H-тест Фэя и Ву ----
 p_ref <- cnt$p[REF_POP, ]
 polarised <- cnt$n[REF_POP, ] >= M_PROJ & p_ref != 0.5
 ancestral_is_alt <- p_ref > 0.5
@@ -105,7 +82,7 @@ message(sprintf("H-тест: предковое состояние опреде�
 
 h_regions <- setdiff(REGIONS, REF_POP)
 proj_derived <- lapply(setNames(h_regions, h_regions), function(r) {
-  k_derived <- ifelse(ancestral_is_alt, cnt$n[r, ] - cnt$k[r, ], cnt$k[r, ])   # число производных аллелей
+  k_derived <- ifelse(ancestral_is_alt, cnt$n[r, ] - cnt$k[r, ], cnt$k[r, ])
   P <- project_sites(k_derived, cnt$n[r, ], M_PROJ)
   P[!polarised, ] <- NA
   P
@@ -115,7 +92,7 @@ h_genome <- rbindlist(lapply(h_regions, function(r) {
   P <- proj_derived[[r]]
   ok <- !is.na(P[, 1])
   st     <- neutrality_stats(colSums(P[ok, 2:M_PROJ]))
-  st_out <- neutrality_stats(colSums(P[ok & outside_blocks, 2:M_PROJ]))   # без блоков Ca4 и Ca1
+  st_out <- neutrality_stats(colSums(P[ok & outside_blocks, 2:M_PROJ]))
   data.table(region = r, S = st["S"], pi = st["pi"], theta_h = st["theta_h"], h = st["fay_wu_h"],
              h_out = st_out["fay_wu_h"])
 }))
@@ -131,9 +108,7 @@ win_h <- rbindlist(lapply(h_regions, function(r)
   cbind(windows, region = r, window_stats(proj_derived[[r]]))))
 win_h[, region := factor(region, levels = REGIONS)]
 
-# =============================================================================
-# 3. Сканирование F_ST и ROD (каждый регион против TUR)
-# =============================================================================
+# ---- 3. Сканирование F_ST и ROD (каждый регион против TUR) ----
 scan <- rbindlist(lapply(h_regions, function(r) {
   tt <- fst_terms(cnt$k[r, ], cnt$n[r, ], cnt$k[REF_POP, ], cnt$n[REF_POP, ])
   pi_site_r   <- site_pi(proj[[r]])
@@ -148,17 +123,15 @@ scan <- rbindlist(lapply(h_regions, function(r) {
   }))
   cbind(windows, region = r, out)
 }))
-scan[, rod := 1 - pi_pop / pi_ref]                 # снижение разнообразия относительно TUR
+scan[, rod := 1 - pi_pop / pi_ref]
 scan[, region := factor(region, levels = REGIONS)]
 
-# F_ST по отдельным SNP (для точечного графика)
 snp_fst <- rbindlist(lapply(h_regions, function(r) {
   tt <- fst_terms(cnt$k[r, ], cnt$n[r, ], cnt$k[REF_POP, ], cnt$n[REF_POP, ])
   data.table(id = snp$id, chr = snp$chr, pos = snp$pos, region = r, fst = tt$num / tt$den)
 }))[is.finite(fst)]
 snp_fst[, `:=`(chr = factor(chr, levels = CHROM$chr), region = factor(region, levels = REGIONS))]
 
-# Средние по геному: F_ST и ROD
 scan_genome <- rbindlist(lapply(h_regions, function(r) {
   tt <- fst_terms(cnt$k[r, ], cnt$n[r, ], cnt$k[REF_POP, ], cnt$n[REF_POP, ])
   pi_r <- site_pi(proj[[r]]); pi_ref <- site_pi(proj[[REF_POP]])
@@ -167,25 +140,15 @@ scan_genome <- rbindlist(lapply(h_regions, function(r) {
              rod = 1 - sum(pi_r[both]) / sum(pi_ref[both]))
 }))
 
-# =============================================================================
-# 4. Окна-кандидаты на действие отбора
-# =============================================================================
-# Локальный отбор в регионе одновременно (а) повышает дифференциацию от
-# исходной популяции и (б) "выметает" разнообразие вокруг отобранного аллеля.
-# Кандидат - окно, где F_ST входит в верхние 5 % окон своего региона, а ROD -
-# в верхние 25 %. Пороги эмпирические: распределение по геному служит
-# нейтральным фоном, общим для всех локусов (демография действует на весь
-# геном, отбор - локально).
+# ---- 4. Окна-кандидаты на действие отбора ----
 scan[!is.na(fst), `:=`(fst_cut = quantile(fst, FST_TOP), rod_cut = quantile(rod, ROD_TOP, na.rm = TRUE)),
      by = region]
 scan[, candidate := !is.na(fst) & fst >= fst_cut & !is.na(rod) & rod >= rod_cut]
 
-# Добавляем D Таджимы и H для тех же окон
 scan <- merge(scan, win_div[, .(chr, start, region, tajima_d)], by = c("chr", "start", "region"), all.x = TRUE)
 scan <- merge(scan, win_h[, .(chr, start, region, fay_wu_h)], by = c("chr", "start", "region"), all.x = TRUE)
 setorder(scan, region, chr, start)
 
-# Соседние (перекрывающиеся) окна-кандидаты объединяем в один участок
 cand <- scan[candidate == TRUE]
 cand[, run := cumsum(c(TRUE, diff(start) > WIN_STEP)), by = .(region, chr)]
 candidates <- cand[, .(start = min(start), end = max(end), n_windows = .N,
@@ -195,7 +158,6 @@ candidates <- cand[, .(start = min(start), end = max(end), n_windows = .N,
                    by = .(region, chr, run)]
 candidates[!is.finite(tajima_d_min), tajima_d_min := NA]
 candidates[!is.finite(h_min), h_min := NA]
-# Число SNP участка, по которым реально рассчитаны F_ST и ROD (есть данные в регионе и в TUR)
 pi_ref_site <- site_pi(proj[[REF_POP]])
 candidates[, n_snp := mapply(function(r, ch, s, e) {
   tt <- fst_terms(cnt$k[r, ], cnt$n[r, ], cnt$k[REF_POP, ], cnt$n[REF_POP, ])
@@ -223,24 +185,18 @@ scan_table <- scan_summary[, .(Регион = region, `F_ST к TUR (геном)`
 print(scan_table)
 save_table(scan_table, "tab3_scan_summary")
 
-# Сохраняем оконные статистики целиком
 save_table(win_div[, .(chr, start, end, region, n_used, S = round(S, 2), theta_w = round(theta_w, 3),
                        pi = round(pi, 3), tajima_d = round(tajima_d, 3))], "tab3_windows_diversity")
 save_table(scan[, .(chr, start, end, region, n_both, fst = round(fst, 3), rod = round(rod, 3),
                     tajima_d = round(tajima_d, 3), fay_wu_h = round(fay_wu_h, 3), candidate)],
            "tab3_windows_fst_rod")
 
-# =============================================================================
-# 5. Рисунки
-# =============================================================================
+# ---- 5. Рисунки ----
 chr_facets <- facet_grid(. ~ chr, scales = "free_x", space = "free_x", switch = "x")
 x_mb <- scale_x_continuous(breaks = c(10, 30, 50), expand = expansion(mult = 0.03))
-# Невидимые точки в начале и конце каждой хромосомы: панели получают ширину,
-# пропорциональную длине хромосомы, даже если часть окон без данных
 chr_ends <- CHROM[, .(chr = factor(chr, levels = chr), x = length / 1e6)]
 chr_extent <- list(geom_blank(data = chr_ends, aes(x = x, y = 0), inherit.aes = FALSE),
                    geom_blank(data = chr_ends, aes(x = 0, y = 0), inherit.aes = FALSE))
-# Номер непрерывного отрезка окон: линия на графике рвётся там, где окна пропущены
 add_runs <- function(d) {
   d <- copy(d)[order(region, chr, start)]
   d[, run := paste(region, chr, cumsum(c(TRUE, diff(start) > WIN_STEP))), by = .(region, chr)]

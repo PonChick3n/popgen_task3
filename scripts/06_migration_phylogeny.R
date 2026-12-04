@@ -1,28 +1,23 @@
-# =============================================================================
 # 06_migration_phylogeny.R - Этап 5. Миграция и филогения
 #
-# Что делает скрипт:
-#   1. f3-статистика: тест на смешанное происхождение каждой популяции.
-#   2. f4-статистика: тест древовидности для четвёрок популяций.
-#   3. ABBA-BABA (статистика D Паттерсона): тест на интрогрессию; предковым
-#      считается аллель, преобладающий в TUR.
-#      f3, целевые f4 и D считаются дважды: по всем SNP и без блоков Ca4 и Ca1.
-#   4. Тест Мантеля на изоляцию расстоянием.
-#   5. Филогенетическое дерево максимального правдоподобия с двухпараметрической
-#      моделью Кимуры (K80/K2P) и бутстреп-поддержкой.
+# 1. f3-статистика: тест на смешанное происхождение каждой популяции.
+# 2. f4-статистика: тест древовидности для четвёрок популяций.
+# 3. ABBA-BABA (статистика D Паттерсона): тест на интрогрессию, предковый аллель - преобладающий в TUR.
+# 4. Тест Мантеля на изоляцию расстоянием.
+# 5. Дерево максимального правдоподобия с моделью Кимуры (K80/K2P) и бутстреп-поддержкой.
+# f3, целевые f4 и D считаются дважды: по всем SNP и без блоков Ca4 и Ca1.
 #
 # Необходимые пакеты: data.table, ggplot2, patchwork, ggrepel, geosphere, vegan,
 #                     ape, phangorn
 # Запуск: Rscript scripts/06_migration_phylogeny.R   (после этапов 0-2)
-# =============================================================================
 
 source("scripts/00_config.R")
 source("scripts/functions_popgen.R")
 suppressPackageStartupMessages({
-  library(geosphere)   # расстояния по поверхности Земли
-  library(vegan)       # тест Мантеля
-  library(ape)         # работа с деревьями
-  library(phangorn)    # максимальное правдоподобие
+  library(geosphere)
+  library(vegan)
+  library(ape)
+  library(phangorn)
   library(patchwork)
   library(ggrepel)
 })
@@ -34,53 +29,42 @@ meta <- dat$meta
 set.seed(SEED)
 
 # ---- Параметры --------------------------------------------------------------
-REF_POP    <- "TUR"    # прокси предкового состояния для ABBA-BABA
-MIN_LINES  <- 8        # минимум линий с генотипом в популяции на сайте
-N_PERM     <- 9999     # число перестановок в тесте Мантеля
-N_BOOT     <- 200      # число бутстреп-повторов для дерева
+REF_POP    <- "TUR"
+MIN_LINES  <- 8
+N_PERM     <- 9999
+N_BOOT     <- 200
 
 cnt   <- pop_counts(hap, meta$region)
-block <- make_blocks(snp$chr, snp$pos)         # блоки по 5 млн п.н. для складного ножа
+block <- make_blocks(snp$chr, snp$pos)
 message("Блоков для складного ножа: ", length(unique(block)))
-outside_blocks <- !in_blocks(snp$chr, snp$pos) # SNP вне блоков Ca4 и Ca1
+outside_blocks <- !in_blocks(snp$chr, snp$pos)
 p <- cnt$p; n <- cnt$n
-p[n < MIN_LINES] <- NA                         # не используем сайты с малым числом линий
+p[n < MIN_LINES] <- NA
 
-# =============================================================================
-# 1. f3-статистика
-# =============================================================================
-# f3(C; A, B) = E[(c - a)(c - b)], где a, b, c - частоты аллеля в популяциях.
-# Если C - потомок смешения популяций, родственных A и B, частота c лежит между
-# a и b и f3 < 0. Значимо отрицательное f3 (Z < -3) - доказательство примеси.
-# Положительное f3 примеси не исключает: его даёт и сильный дрейф в C.
-# Поправка на конечную выборку: вычитаем c(1 - c) / (n_C - 1).
-# Аргумент keep ограничивает расчёт частью SNP (без блоков Ca4 и Ca1).
+# ---- 1. f3-статистика ----
 f3_test <- function(target, a, b, keep = rep(TRUE, ncol(p))) {
   term <- (p[target, ] - p[a, ]) * (p[target, ] - p[b, ]) -
     p[target, ] * (1 - p[target, ]) / (n[target, ] - 1)
   jk <- block_jackknife(term[keep], block = block[keep])
   data.table(target = target, source1 = a, source2 = b, f3 = jk["estimate"], se = jk["se"], z = jk["z"])
 }
-# Все 60 тестов: каждая популяция как возможная смесь каждой пары остальных
 f3_all <- function(keep = rep(TRUE, ncol(p))) {
   out <- rbindlist(lapply(REGIONS, function(target) {
     src <- combn(setdiff(REGIONS, target), 2)
     rbindlist(lapply(seq_len(ncol(src)), function(i) f3_test(target, src[1, i], src[2, i], keep)))
   }))
-  out[, p_value := pnorm(z)]                   # односторонний тест: f3 < 0
+  out[, p_value := pnorm(z)]
   setorder(out, z)
   out
 }
 f3 <- f3_all()
-f3_outside <- f3_all(outside_blocks)           # то же без блоков Ca4 и Ca1
+f3_outside <- f3_all(outside_blocks)
 f3_table <- f3[, .(`Популяция C` = target, `Источник A` = source1, `Источник B` = source2,
                    f3 = round(f3, 4), `Ст. ошибка` = round(se, 4), Z = round(z, 2),
                    `p (f3 < 0)` = signif(p_value, 2))]
 print(head(f3_table, 12))
 save_table(f3_table, "tab5_f3")
 
-# Для каждой популяции - тест с наименьшим Z (самое убедительное f3 < 0),
-# по всем SNP и без блоков Ca4 и Ca1
 f3_min <- rbind(cbind(`Набор SNP` = "все SNP", f3[, .SD[1], by = target][match(REGIONS, target)]),
                 cbind(`Набор SNP` = "без блоков", f3_outside[, .SD[1], by = target][match(REGIONS, target)]))
 f3_min_table <- f3_min[, .(`Набор SNP`, `Популяция C` = target, `Источник A` = source1, `Источник B` = source2,
@@ -89,20 +73,12 @@ f3_min_table <- f3_min[, .(`Набор SNP`, `Популяция C` = target, `�
 print(f3_min_table)
 save_table(f3_min_table, "tab5_f3_min")
 
-# =============================================================================
-# 2. f4-статистика
-# =============================================================================
-# f4(A, B; C, D) = E[(a - b)(c - d)]. Если родословная четырёх популяций -
-# дерево ((A, B), (C, D)) без потока генов между парами, то f4 = 0.
-# Значимое отклонение (|Z| > 3) означает, что такое дерево неверно: либо
-# топология другая, либо между ветвями был обмен генами.
-# Аргумент keep ограничивает расчёт частью SNP (без блоков Ca4 и Ca1).
+# ---- 2. f4-статистика ----
 f4_test <- function(a, b, c, d, keep = rep(TRUE, ncol(p))) {
   term <- (p[a, ] - p[b, ]) * (p[c, ] - p[d, ])
   jk <- block_jackknife(term[keep], block = block[keep])
   data.table(A = a, B = b, C = c, D = d, f4 = jk["estimate"], se = jk["se"], z = jk["z"])
 }
-# Для каждой четвёрки популяций есть три способа разбить её на две пары
 quartets <- combn(REGIONS, 4)
 f4 <- rbindlist(lapply(seq_len(ncol(quartets)), function(i) {
   q <- quartets[, i]
@@ -115,17 +91,11 @@ f4_table <- f4[, .(Четвёрка = quartet, `f4(A,B;C,D)` = sprintf("(%s,%s;%
                    f4 = round(f4, 4), `Ст. ошибка` = round(se, 4), Z = round(z, 2),
                    p = signif(p_value, 2))]
 save_table(f4_table, "tab5_f4_all")
-# Целевые тесты. PCA, ADMIXTURE и F_ST показывают два генофонда: западный
-# (MOR, TUR, LEB) и восточный (UZB, IND). Проверяем, (а) согласуются ли с этим
-# делением четвёрки без Эфиопии и (б) к какой ветви ближе Эфиопия:
-# f4(X, ETH; UZB, IND) > 0 означает, что ETH разделяет больше дрейфа с IND,
-# а X - с UZB, чем ожидается, если UZB и IND - сестринские популяции.
 f4_selected <- rbind(
   f4_test("MOR", "TUR", "UZB", "IND"), f4_test("MOR", "LEB", "UZB", "IND"), f4_test("TUR", "LEB", "UZB", "IND"),
   f4_test("TUR", "ETH", "UZB", "IND"), f4_test("MOR", "ETH", "UZB", "IND"), f4_test("LEB", "ETH", "UZB", "IND")
 )
 f4_selected[, p_value := 2 * pnorm(-abs(z))]
-# Те же тесты без блоков Ca4 и Ca1
 f4_outside <- rbindlist(lapply(seq_len(nrow(f4_selected)), function(i)
   f4_selected[i, f4_test(A, B, C, D, keep = outside_blocks)]))
 f4_selected[, `:=`(f4_out = f4_outside$f4, z_out = f4_outside$z, p_out = 2 * pnorm(-abs(f4_outside$z)))]
@@ -136,22 +106,10 @@ f4_selected_table <- f4_selected[, .(`f4(A,B;C,D)` = sprintf("(%s,%s;%s,%s)", A,
 print(f4_selected_table)
 save_table(f4_selected_table, "tab5_f4_selected")
 
-# =============================================================================
-# 3. ABBA-BABA (статистика D)
-# =============================================================================
-# Для тройки популяций с деревом ((P1, P2), P3) и предковым аллелем A считаем
-# сайты, где производный аллель B есть у P3 и только у одной из сестринских
-# популяций: ABBA (у P2 и P3) и BABA (у P1 и P3). Без потока генов они
-# возникают одинаково часто (неполная сортировка линий), поэтому
-#   D = (ABBA - BABA) / (ABBA + BABA) = 0.
-# D > 0 - избыток общих аллелей у P2 и P3 (поток генов между ними).
-# Частотный вариант: ABBA = (1 - p1)*p2*p3,  BABA = p1*(1 - p2)*p3,
-# где p - частота производного аллеля. Предковым считаем аллель, преобладающий
-# в TUR (как в H-тесте), поэтому TUR в тройки не входит. TUR - не настоящая
-# внешняя группа, а лишь прокси предка, поэтому результат ненадёжен.
+# ---- 3. ABBA-BABA (статистика D) ----
 p_ref <- cnt$p[REF_POP, ]
 polarised <- cnt$n[REF_POP, ] >= 12 & p_ref != 0.5
-derived <- p                                                   # частоты производного аллеля
+derived <- p
 derived[, p_ref > 0.5] <- 1 - derived[, p_ref > 0.5]
 derived[, !polarised] <- NA
 
@@ -163,9 +121,6 @@ d_test <- function(p1, p2, p3, keep = rep(TRUE, ncol(derived))) {
   data.table(P1 = p1, P2 = p2, P3 = p3, BBAA = sum(bbaa, na.rm = TRUE), ABBA = sum(abba, na.rm = TRUE),
              BABA = sum(baba, na.rm = TRUE), D = jk["estimate"], se = jk["se"], z = jk["z"])
 }
-# Для каждой тройки перебираем три возможных дерева и берём то, где сестринские
-# P1 и P2 делят больше всего производных аллелей (максимум BBAA); P1 и P2
-# упорядочиваем так, чтобы D >= 0 (как в программе Dsuite).
 trios <- combn(setdiff(REGIONS, REF_POP), 3)
 d_all <- function(keep = rep(TRUE, ncol(derived))) {
   out <- rbindlist(lapply(seq_len(ncol(trios)), function(i) {
@@ -180,7 +135,6 @@ d_all <- function(keep = rep(TRUE, ncol(derived))) {
   setorder(out, -z)
   out
 }
-# По всем SNP и без блоков Ca4 и Ca1
 abba_baba <- rbind(cbind(`Набор SNP` = "все SNP", d_all()), cbind(`Набор SNP` = "без блоков", d_all(outside_blocks)))
 abba_table <- abba_baba[, .(`Набор SNP`, P1, P2, P3, BBAA = round(BBAA, 1), ABBA = round(ABBA, 1),
                             BABA = round(BABA, 1), D = round(D, 3), `Ст. ошибка` = round(se, 3),
@@ -188,24 +142,14 @@ abba_table <- abba_baba[, .(`Набор SNP`, P1, P2, P3, BBAA = round(BBAA, 1),
 print(abba_table)
 save_table(abba_table, "tab5_abba_baba")
 
-# =============================================================================
-# 4. Тест Мантеля на изоляцию расстоянием
-# =============================================================================
-# Изоляция расстоянием: чем дальше друг от друга собраны образцы, тем сильнее
-# они различаются генетически. Тест Мантеля - корреляция между матрицами
-# генетических и географических расстояний; значимость оценивается
-# перестановками строк и столбцов одной из матриц.
+# ---- 4. Тест Мантеля на изоляцию расстоянием ----
 kinship <- readRDS("results/data/kinship.rds")
-gen_dist <- 1 - kinship$ibs                                   # генетическое расстояние = 1 - IBS
-geo_dist <- distm(as.matrix(meta[, .(lon, lat)]), fun = distHaversine) / 1000   # км
+gen_dist <- 1 - kinship$ibs
+geo_dist <- distm(as.matrix(meta[, .(lon, lat)]), fun = distHaversine) / 1000
 dimnames(geo_dist) <- dimnames(gen_dist)
 
-# (а) Уровень образцов
 m_ind <- mantel(as.dist(geo_dist), as.dist(gen_dist), method = "pearson", permutations = N_PERM)
 
-# (б) Уровень популяций: по модели "ступенчатых камней" F_ST / (1 - F_ST) линейно
-# растёт с расстоянием. Расстояния - между географическими центрами регионов.
-# Шесть популяций можно переставить 720 способами - перебираем почти все (719).
 fst_pairs <- readRDS("results/data/fst_pairs.rds")
 centroid <- meta[, .(lon = mean(lon), lat = mean(lat)), keyby = region]
 fst_pairs[, km := mapply(function(a, b) distHaversine(centroid[region == a, .(lon, lat)],
@@ -225,7 +169,6 @@ mantel_table <- data.table(
 print(mantel_table)
 save_table(mantel_table, "tab5_mantel")
 
-# Графики: пары образцов и пары популяций
 upper <- upper.tri(gen_dist)
 ibd <- data.table(km = geo_dist[upper], gen = gen_dist[upper],
                   eth = (meta$region[row(gen_dist)[upper]] == "ETH") != (meta$region[col(gen_dist)[upper]] == "ETH"),
@@ -248,49 +191,36 @@ p_ibd_pop <- ggplot(fst_pairs, aes(km, fst_lin)) +
   labs(x = "Расстояние между центрами регионов, км", y = expression(F[ST] / (1 - F[ST])))
 save_plot(p_ibd + p_ibd_pop + plot_annotation(tag_levels = list(c("А", "Б"))), "fig5_mantel", width = 10.5, height = 4.4)
 
-# =============================================================================
-# 5. Дерево максимального правдоподобия (модель Кимуры K80)
-# =============================================================================
-# Модель K80 (K2P) различает два типа замен: транзиции (A<->G, C<->T) и
-# трансверсии, с одним параметром каппа - их отношением; частоты нуклеотидов
-# равны. Выравнивание - "склейка" всех SNP: для каждого образца берём
-# референсный или альтернативный нуклеотид, пропуск кодируем как N.
+# ---- 5. Дерево максимального правдоподобия (модель Кимуры K80) ----
 bases <- ifelse(is.na(hap), "n", ifelse(hap == 0, rep(tolower(snp$ref), each = nrow(hap)),
                                         rep(tolower(snp$alt), each = nrow(hap))))
 dimnames(bases) <- list(meta$sample, snp$id)
 alignment <- phyDat(bases, type = "DNA")
 
-# Доля транзиций среди SNP - простая проверка осмысленности модели
 transitions <- paste(snp$ref, snp$alt) %in% c("A G", "G A", "C T", "T C")
 message(sprintf("Транзиций %d, трансверсий %d (Ts/Tv = %.2f)", sum(transitions), sum(!transitions),
                 sum(transitions) / sum(!transitions)))
 
-# Стартовое дерево: метод ближайшего соседа (NJ) по расстояниям K80
 k80_dist   <- dist.dna(as.DNAbin(alignment), model = "K80", pairwise.deletion = TRUE)
 start_tree <- NJ(k80_dist)
 fit_start  <- pml(start_tree, alignment)
-# Оптимизация правдоподобия: длины ветвей, каппа и топология (перестановки NNI)
 fit_k80 <- optim.pml(fit_start, model = "K80", optNni = TRUE, optEdge = TRUE, optQ = TRUE,
                      rearrangement = "NNI", control = pml.control(trace = 0))
-kappa <- fit_k80$Q[2] / fit_k80$Q[1]          # отношение скоростей транзиций и трансверсий
+kappa <- fit_k80$Q[2] / fit_k80$Q[1]
 
-# Бутстреп: повторное построение дерева по случайным выборкам сайтов.
-# Генератор L'Ecuyer нужен, чтобы параллельные вычисления были воспроизводимыми.
 RNGkind("L'Ecuyer-CMRG"); set.seed(SEED)
 boot_trees <- bootstrap.pml(fit_k80, bs = N_BOOT, optNni = TRUE, multicore = TRUE,
                             mc.cores = min(8, parallel::detectCores()),
                             control = pml.control(trace = 0))
-ml_tree <- midpoint(fit_k80$tree)             # корень в середине самого длинного пути
-ml_tree <- plotBS(ml_tree, boot_trees, type = "none")          # подписи узлов = доля повторов с этой кладой
-ml_tree$node.label <- round(100 * as.numeric(ml_tree$node.label))   # переводим в проценты
+ml_tree <- midpoint(fit_k80$tree)
+ml_tree <- plotBS(ml_tree, boot_trees, type = "none")
+ml_tree$node.label <- round(100 * as.numeric(ml_tree$node.label))
 write.tree(ml_tree, "results/data/ml_tree_K80.nwk")
 
 tip_region <- meta$region[match(ml_tree$tip.label, meta$sample)]
-# Монофилия регионов и поддержка клады
 monophyly <- rbindlist(lapply(REGIONS, function(r) {
   tips <- ml_tree$tip.label[tip_region == r]
   mono <- is.monophyletic(ml_tree, tips)
-  # самая большая клада, состоящая только из образцов региона
   clade_sizes <- sapply(prop.part(ml_tree), function(cl) {
     reg <- tip_region[cl]
     if (all(reg == r)) length(cl) else 0L

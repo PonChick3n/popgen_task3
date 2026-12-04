@@ -1,25 +1,18 @@
-# =============================================================================
 # 03_ld_drift.R - Этап 2. Затухание LD и генетический дрейф
 #
 # Что делает скрипт:
-#   1. Считает неравновесие по сцеплению r^2 между всеми парами SNP внутри
-#      хромосом отдельно для каждой региональной популяции (SNPRelate).
-#   2. Строит кривые затухания r^2 с расстоянием, подгоняет экспоненциальную
-#      модель и оценивает расстояние полузатухания LD - по всем SNP и без блоков
-#      Ca4 и Ca1 (участков с длинными блоками гаплотипов).
-#   3. Количественно описывает дрейф в регионах: разнообразие H_e, доля
-#      полиморфных SNP, приватные аллели, доля разнообразия, утраченного
-#      относительно TUR (F_i).
-#   4. Считает матрицу попарных F_ST между регионами.
-# Показатели пунктов 3 и 4 считаются дважды: по всем SNP и без блоков Ca4 и Ca1.
+#   1. Считает r^2 между парами SNP внутри хромосом отдельно для каждого региона (SNPRelate).
+#   2. Строит кривые затухания r^2 и оценивает полузатухание LD - по всем SNP и без блоков Ca4 и Ca1.
+#   3. Показатели дрейфа: H_e, доля полиморфных SNP, приватные аллели, F_i относительно TUR.
+#   4. Матрица попарных F_ST между регионами.
+# Пункты 3 и 4 считаются дважды: по всем SNP и без блоков Ca4 и Ca1.
 #
 # Необходимые пакеты: data.table, ggplot2, SNPRelate
 # Запуск: Rscript scripts/03_ld_drift.R   (после 01_qc_filter.R)
-# =============================================================================
 
 source("scripts/00_config.R")
 source("scripts/functions_popgen.R")
-suppressPackageStartupMessages(library(SNPRelate))   # матрицы LD
+suppressPackageStartupMessages(library(SNPRelate))
 
 dat  <- readRDS(PATH$rds)
 hap  <- dat$hap
@@ -27,42 +20,34 @@ snp  <- dat$snp
 meta <- dat$meta
 
 # ---- Параметры --------------------------------------------------------------
-LD_MIN_MAF   <- 0.10    # минимальная частота минорного аллеля внутри популяции
-LD_MIN_LINES <- 12      # минимум линий с генотипом на SNP и на пару SNP
-RARE_N       <- 12      # общий размер выборки для сравнения регионов
-REF_POP      <- "TUR"   # популяция центра происхождения: с ней сравнивается разнообразие
-# Границы интервалов расстояния между SNP, п.н.
+LD_MIN_MAF   <- 0.10
+LD_MIN_LINES <- 12
+RARE_N       <- 12
+REF_POP      <- "TUR"
 DIST_BREAKS <- c(0, 1e3, 1e5, 5e5, 1e6, 2e6, 5e6, 1e7, 2e7, 6e7)
 DIST_LABELS <- c("<1 т.п.н.", "1-100 т.п.н.", "0.1-0.5", "0.5-1", "1-2", "2-5", "5-10", "10-20", ">20")
 
-# SNP вне блоков Ca4 и Ca1
 outside_blocks <- !in_blocks(snp$chr, snp$pos)
 message(sprintf("SNP в блоках Ca4 и Ca1: %d из %d", sum(!outside_blocks), nrow(snp)))
 
-# =============================================================================
-# 1. Попарное LD внутри популяций
-# =============================================================================
-# r^2 - квадрат корреляции между аллелями двух SNP. Так как каждый образец -
-# гомозиготная линия, гаплотипы известны точно и r^2 не требует фазирования.
+# ---- 1. Попарное LD внутри популяций ----
 gds <- snpgdsOpen(PATH$gds)
 
 ld_for_group <- function(samples, label, keep = rep(TRUE, ncol(hap))) {
   h <- hap[samples, , drop = FALSE]
   n_called <- colSums(!is.na(h))
   maf <- pmin(colMeans(h, na.rm = TRUE), 1 - colMeans(h, na.rm = TRUE))
-  use <- which(keep & n_called >= LD_MIN_LINES & maf >= LD_MIN_MAF)   # SNP, информативные в группе
+  use <- which(keep & n_called >= LD_MIN_LINES & maf >= LD_MIN_MAF)
 
-  # Число линий, генотипированных одновременно по обоим SNP пары
   present <- !is.na(h[, use])
   n_pair  <- crossprod(present)
 
-  # Матрица корреляций между всеми информативными SNP группы
   r <- snpgdsLDMat(gds, sample.id = samples, snp.id = snp$id[use], slide = -1,
                    method = "corr", num.thread = 2, verbose = FALSE)$LD
   idx <- which(upper.tri(r), arr.ind = TRUE)
   out <- data.table(
     group = factor(label, levels = REGIONS),
-    linked = snp$chr[use][idx[, 1]] == snp$chr[use][idx[, 2]],   # SNP на одной хромосоме
+    linked = snp$chr[use][idx[, 1]] == snp$chr[use][idx[, 2]],
     dist = abs(snp$pos[use][idx[, 2]] - snp$pos[use][idx[, 1]]),
     r2 = r[idx]^2, n = n_pair[idx]
   )
@@ -75,25 +60,16 @@ groups  <- setNames(lapply(REGIONS, function(r) meta[region == r, sample]), REGI
 ld_list <- lapply(REGIONS, function(g) ld_for_group(groups[[g]], g))
 names(ld_list) <- REGIONS
 ld <- rbindlist(ld_list)
-# Тот же расчёт без блоков Ca4 и Ca1
 ld_outside <- rbindlist(lapply(REGIONS, function(g) ld_for_group(groups[[g]], g, keep = outside_blocks)))
 snpgdsClose(gds)
 
-# =============================================================================
-# 2. Кривые затухания LD
-# =============================================================================
+# ---- 2. Кривые затухания LD ----
 linked <- ld[linked == TRUE]
 linked[, bin := cut(dist, DIST_BREAKS, labels = DIST_LABELS, include.lowest = TRUE)]
 
 decay <- linked[, .(dist_mean = mean(dist), r2 = mean(r2), n_pairs = .N), keyby = .(group, bin)]
 background <- ld[linked == FALSE, .(r2_unlinked = mean(r2)), keyby = group]
 
-# Модель затухания: r^2 экспоненциально убывает с расстоянием d от значения r0
-# (тесно сцепленные SNP) до фонового уровня bg, который задаётся независимо -
-# как среднее r^2 между SNP разных хромосом:
-#   r^2(d) = bg + (r0 - bg) * exp(-d / lambda)
-# Расстояние полузатухания (на нём избыток LD над фоном падает вдвое):
-#   d_1/2 = lambda * ln 2
 fit_decay <- function(d, r2, bg, lambda_start = 5e6) {
   fit <- nls(r2 ~ bg + (r0 - bg) * exp(-d / lambda),
              start = list(r0 = 0.8, lambda = lambda_start),
@@ -135,7 +111,6 @@ ld_table <- decay_fit[, .(Регион = group, `SNP (MAF>=0.1)` = n_snp, `Па�
 print(ld_table)
 save_table(ld_table, "tab2_ld_decay")
 
-# Модельные кривые для графика
 curve <- decay_fit[, .(dist = 10^seq(2, 7.7, length.out = 200)), by = .(group, r0, lambda, r2_unlinked)]
 curve[, r2 := r2_unlinked + (r0 - r2_unlinked) * exp(-dist / lambda)]
 curve_outside <- decay_fit[, .(dist = 10^seq(2, 7.7, length.out = 200)),
@@ -145,7 +120,6 @@ curve_outside[, r2 := r2_unlinked_outside + (r0_outside - r2_unlinked_outside) *
 p_decay <- ggplot(decay, aes(dist_mean, r2, colour = group)) +
   geom_line(data = curve, aes(dist, r2), linewidth = 0.5) +
   geom_point(aes(size = n_pairs), alpha = 0.9) +
-  # серым - те же оценки без блоков Ca4 и Ca1
   geom_line(data = curve_outside, aes(dist, r2), colour = "grey35", linetype = "dashed", linewidth = 0.5) +
   geom_point(data = decay_outside, aes(dist_mean, r2), colour = "grey35", shape = 1, size = 1.8) +
   geom_hline(data = background, aes(yintercept = r2_unlinked, colour = group), linetype = "dotted") +
@@ -158,40 +132,28 @@ p_decay <- ggplot(decay, aes(dist_mean, r2, colour = group)) +
   theme(legend.position = "bottom", panel.spacing.x = unit(1.1, "lines"))
 save_plot(p_decay, "fig2_ld_decay", width = 9, height = 4.7)
 
-# =============================================================================
-# 3. Показатели дрейфа в региональных популяциях
-# =============================================================================
-cnt <- pop_counts(hap, meta$region)          # матрицы n и k: регионы x SNP
+# ---- 3. Показатели дрейфа в региональных популяциях ----
+cnt <- pop_counts(hap, meta$region)
 
-# Все показатели считаем для одинаковой выборки из RARE_N линий, иначе регионы
-# с большим числом образцов казались бы разнообразнее просто из-за объёма.
 drift_stats <- function(sites) {
   rbindlist(lapply(REGIONS, function(r) {
     k <- cnt$k[r, sites]; n <- cnt$n[r, sites]
     ok <- n >= RARE_N
-    # вероятность того, что сайт полиморфен в подвыборке из RARE_N линий
     p_seg <- 1 - dhyper(0, k[ok], n[ok] - k[ok], RARE_N) - dhyper(RARE_N, k[ok], n[ok] - k[ok], RARE_N)
     data.table(region = r,
-               he = mean(site_diversity(k[ok], n[ok])),         # генное разнообразие
-               polymorphic = mean(p_seg))                       # доля полиморфных SNP
+               he = mean(site_diversity(k[ok], n[ok])),
+               polymorphic = mean(p_seg))
   }))
 }
 drift     <- drift_stats(seq_len(ncol(hap)))
-drift_out <- drift_stats(which(outside_blocks))                 # без блоков Ca4 и Ca1
+drift_out <- drift_stats(which(outside_blocks))
 drift[, he_out := drift_out$he]
 
-# F_i - доля разнообразия, утраченного регионом относительно TUR:
-#   F_i = 1 - H_e(регион) / H_e(TUR).
-# 0 - разнообразие как в TUR, 1 - разнообразие утрачено полностью.
 drift[, `:=`(loss     = 1 - he / he[region == REF_POP],
              loss_out = 1 - he_out / he_out[region == REF_POP])]
 
-# Приватные аллели: встречаются только в одном регионе. Чем больше выборка, тем
-# больше в ней редких аллелей, поэтому считаем ОЖИДАЕМОЕ число приватных аллелей
-# при выборке из RARE_N линий в каждом регионе: аллель приватен для региона i,
-# если он попал в подвыборку региона i и не попал в подвыборки остальных регионов.
-complete <- colSums(cnt$n >= RARE_N) == length(REGIONS)        # сайты с данными во всех регионах
-absent_prob <- function(count) {                               # вероятность, что аллеля нет в подвыборке
+complete <- colSums(cnt$n >= RARE_N) == length(REGIONS)
+absent_prob <- function(count) {
   n <- cnt$n[, complete]
   matrix(dhyper(0, count[, complete], n - count[, complete], RARE_N), nrow = nrow(n),
          dimnames = dimnames(n))
@@ -202,8 +164,8 @@ expected_private <- function(absent) {
     sum((1 - absent[r, ]) * apply(absent[others, , drop = FALSE], 2, prod))
   })
 }
-private <- expected_private(absent_prob(cnt$k)) +              # альтернативный аллель
-           expected_private(absent_prob(cnt$n - cnt$k))        # референсный аллель
+private <- expected_private(absent_prob(cnt$k)) +
+           expected_private(absent_prob(cnt$n - cnt$k))
 drift[, private := private[region]]
 drift <- merge(meta[, .(n = .N), by = .(region = as.character(region))], drift, by = "region")
 drift <- drift[match(REGIONS, region)]
@@ -218,10 +180,7 @@ drift_table <- drift[, .(Регион = region, `Число линий` = n,
 print(drift_table)
 save_table(drift_table, "tab2_drift")
 
-# =============================================================================
-# 4. Попарные F_ST между регионами
-# =============================================================================
-# Оценка Хадсона; два варианта - по всем SNP и без блоков Ca4 и Ca1.
+# ---- 4. Попарные F_ST между регионами ----
 pair <- t(combn(REGIONS, 2))
 out  <- outside_blocks
 fst_pairs <- rbindlist(lapply(seq_len(nrow(pair)), function(i) {
@@ -235,7 +194,6 @@ save_table(fst_pairs[, .(`Регион 1` = pop1, `Регион 2` = pop2, `F_ST
                          `F_ST без блоков` = round(fst_out, 3))], "tab2_fst_pairwise")
 saveRDS(fst_pairs, "results/data/fst_pairs.rds")
 
-# Рисунок: две матрицы рядом
 fst_long <- melt(fst_pairs, id.vars = c("pop1", "pop2"), value.name = "fst")
 fst_long[, variable := factor(variable, levels = c("fst", "fst_out"),
                               labels = c("Все SNP", "Без блоков Ca4 и Ca1"))]
