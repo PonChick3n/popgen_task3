@@ -1,12 +1,4 @@
 # 03_ld_drift.R - Этап 2. Затухание LD и генетический дрейф
-#
-# Что делает скрипт:
-#   1. Считает r^2 между парами SNP внутри хромосом отдельно для каждого региона (SNPRelate).
-#   2. Строит кривые затухания r^2 и оценивает полузатухание LD - по всем SNP и без блоков Ca4 и Ca1.
-#   3. Показатели дрейфа: H_e, доля полиморфных SNP, приватные аллели, F_i относительно TUR.
-#   4. Матрица попарных F_ST между регионами.
-# Пункты 3 и 4 считаются дважды: по всем SNP и без блоков Ca4 и Ca1.
-#
 # Необходимые пакеты: data.table, ggplot2, SNPRelate
 # Запуск: Rscript scripts/03_ld_drift.R   (после 01_qc_filter.R)
 
@@ -19,7 +11,7 @@ hap  <- dat$hap
 snp  <- dat$snp
 meta <- dat$meta
 
-# ---- Параметры --------------------------------------------------------------
+# Параметры
 LD_MIN_MAF   <- 0.10
 LD_MIN_LINES <- 12
 RARE_N       <- 12
@@ -30,7 +22,7 @@ DIST_LABELS <- c("<1 т.п.н.", "1-100 т.п.н.", "0.1-0.5", "0.5-1", "1-2", "
 outside_blocks <- !in_blocks(snp$chr, snp$pos)
 message(sprintf("SNP в блоках Ca4 и Ca1: %d из %d", sum(!outside_blocks), nrow(snp)))
 
-# ---- 1. Попарное LD внутри популяций ----
+# 1. Попарное LD внутри популяций
 gds <- snpgdsOpen(PATH$gds)
 
 ld_for_group <- function(samples, label, keep = rep(TRUE, ncol(hap))) {
@@ -63,7 +55,7 @@ ld <- rbindlist(ld_list)
 ld_outside <- rbindlist(lapply(REGIONS, function(g) ld_for_group(groups[[g]], g, keep = outside_blocks)))
 snpgdsClose(gds)
 
-# ---- 2. Кривые затухания LD ----
+# 2. Кривые затухания LD
 linked <- ld[linked == TRUE]
 linked[, bin := cut(dist, DIST_BREAKS, labels = DIST_LABELS, include.lowest = TRUE)]
 
@@ -87,7 +79,7 @@ decay_fit <- merge(linked, background, by = "group")[, {
 decay_fit <- merge(decay_fit, background, by = "group")
 decay_fit[, n_snp := sapply(as.character(group), function(g) attr(ld_list[[g]], "n_snp"))]
 
-# --- Без блоков Ca4 и Ca1 ---
+# Без блоков Ca4 и Ca1
 linked_outside <- ld_outside[linked == TRUE]
 linked_outside[, bin := cut(dist, DIST_BREAKS, labels = DIST_LABELS, include.lowest = TRUE)]
 decay_outside <- linked_outside[, .(dist_mean = mean(dist), r2 = mean(r2), n_pairs = .N), keyby = .(group, bin)]
@@ -132,7 +124,7 @@ p_decay <- ggplot(decay, aes(dist_mean, r2, colour = group)) +
   theme(legend.position = "bottom", panel.spacing.x = unit(1.1, "lines"))
 save_plot(p_decay, "fig2_ld_decay", width = 9, height = 4.7)
 
-# ---- 3. Показатели дрейфа в региональных популяциях ----
+# 3. Показатели дрейфа в региональных популяциях
 cnt <- pop_counts(hap, meta$region)
 
 drift_stats <- function(sites) {
@@ -180,7 +172,7 @@ drift_table <- drift[, .(Регион = region, `Число линий` = n,
 print(drift_table)
 save_table(drift_table, "tab2_drift")
 
-# ---- 4. Попарные F_ST между регионами ----
+# 4. Попарные F_ST между регионами
 pair <- t(combn(REGIONS, 2))
 out  <- outside_blocks
 fst_pairs <- rbindlist(lapply(seq_len(nrow(pair)), function(i) {

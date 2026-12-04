@@ -1,12 +1,4 @@
 # 02_structure_kinship.R - Этап 1. Структура популяции и родство
-#
-# Что делает скрипт:
-#   1. Прореживает SNP по неравновесию по сцеплению (LD pruning).
-#   2. Анализ главных компонент (PCA, пакет SNPRelate).
-#   3. Анализ примеси по модели ADMIXTURE (sNMF, пакет LEA), выбор числа кластеров K.
-#   4. Связь компонент и кластеров с глубиной покрытия, долей пропусков и гаплотипами блоков Ca4 и Ca1.
-#   5. Матрица родства (IBS и бета Вейра-Гуде), тепловая карта и граф сети родства.
-#
 # Необходимые пакеты: data.table, ggplot2, patchwork, maps, igraph,
 #                     SNPRelate, LEA
 # Запуск: Rscript scripts/02_structure_kinship.R   (после 01_qc_filter.R)
@@ -27,14 +19,14 @@ snp  <- dat$snp
 meta <- dat$meta
 set.seed(SEED)
 
-# ---- Параметры --------------------------------------------------------------
+# Параметры
 LD_THRESHOLD <- 0.5
 LD_WINDOW_BP <- 500e3
 K_MAX        <- 8
 SNMF_REPS    <- 20
 KIN_EDGE     <- 0.5
 
-# ---- 1. Карта мест происхождения образцов ----
+# 1. Карта мест происхождения образцов
 world <- map_data("world")
 p_map <- ggplot() +
   geom_polygon(data = world, aes(long, lat, group = group), fill = "grey93", colour = "grey70",
@@ -47,7 +39,7 @@ p_map <- ggplot() +
   labs(x = "Долгота", y = "Широта")
 save_plot(p_map, "fig1_map", width = 9, height = 4.6)
 
-# ---- 2. Прореживание по LD ----
+# 2. Прореживание по LD
 gds <- snpgdsOpen(PATH$gds)
 pruned <- snpgdsLDpruning(gds,
                           snp.id        = snp[structural == TRUE, id],
@@ -62,7 +54,7 @@ pruned_ids <- unlist(pruned, use.names = FALSE)
 message(sprintf("LD-прореживание: из %d частых SNP осталось %d",
                 sum(snp$structural), length(pruned_ids)))
 
-# ---- 3. Анализ главных компонент (PCA) ----
+# 3. Анализ главных компонент (PCA)
 pca <- snpgdsPCA(gds, snp.id = pruned_ids, autosome.only = FALSE, maf = NaN, missing.rate = NaN,
                  num.thread = 2, verbose = FALSE)
 var_pct <- 100 * pca$varprop
@@ -106,7 +98,7 @@ p_pca <- (pca_panel("PC1", "PC2") + pca_panel("PC3", "PC4") + p_scree) +
   plot_layout(guides = "collect", widths = c(1, 1, 0.7)) + plot_annotation(tag_levels = list(c("А", "Б", "В")))
 save_plot(p_pca, "fig1_pca", width = 11, height = 3.9)
 
-# ---- 4. ADMIXTURE-анализ (sNMF) ----
+# 4. ADMIXTURE-анализ (sNMF)
 snmf_dir <- "results/data/snmf"
 unlink(snmf_dir, recursive = TRUE); dir.create(snmf_dir)
 geno_file <- file.path(snmf_dir, "chickpea.geno")
@@ -207,7 +199,7 @@ pc_q_cor <- round(cor(pcs[, .(PC1, PC2, PC3)], q_show), 2)
 print(pc_q_cor)
 save_table(as.data.table(pc_q_cor, keep.rownames = "Компонента"), "tab1_pc_q_correlation")
 
-# ---- Согласованность PCA и ADMIXTURE -----------------------------------------
+# Согласованность PCA и ADMIXTURE
 agreement <- rbindlist(lapply(paste0("PC", 1:4), function(pc) {
   r2 <- sapply(2:5, function(k) summary(lm(pcs[[pc]] ~ q_list[[as.character(k)]][, -1]))$r.squared)
   data.table(Компонента = pc, t(round(r2, 2)))
@@ -219,7 +211,7 @@ save_table(agreement, "tab1_pca_admixture_agreement")
 save_table(cbind(pcs[, .(sample, region, subtype, PC1, PC2, PC3, PC4)], round(q_show, 3)),
            "tab1_sample_pca_q")
 
-# ---- 5. Технические показатели и гаплотипы блоков Ca4 и Ca1 ----
+# 5. Технические показатели и гаплотипы блоков Ca4 и Ca1
 cor_test_within_region <- function(x, y, region) {
   r  <- cor(x - ave(x, region), y - ave(y, region))
   df <- length(x) - nlevels(droplevels(region)) - 1
@@ -315,7 +307,7 @@ cluster_tech <- data.table(
 print(cluster_tech)
 save_table(cluster_tech, "tab1_cluster_technical")
 
-# ---- 6. Матрица родства ----
+# 6. Матрица родства
 ibs <- snpgdsIBS(gds, snp.id = pruned_ids, autosome.only = FALSE, maf = NaN, missing.rate = NaN,
                 num.thread = 2, verbose = FALSE)$ibs
 dimnames(ibs) <- list(meta$sample, meta$sample)
@@ -354,7 +346,7 @@ kin_region <- rbind(kin_region,
 print(kin_region)
 save_table(kin_region, "tab1_kinship_by_region")
 
-# ---- Тепловая карта ----------------------------------------------------------
+# Тепловая карта
 heat_order <- unlist(lapply(REGIONS, function(r) {
   s <- meta[region == r, sample]
   s[hclust(as.dist(1 - ibs[s, s]), method = "average")$order]
@@ -386,7 +378,7 @@ save_plot(p_heat + p_kin_hist + plot_layout(widths = c(1.25, 1)) +
             plot_annotation(tag_levels = list(c("А", "Б"))),
           "fig1_kinship_heatmap", width = 10.5, height = 4.8)
 
-# ---- Граф сети родства -------------------------------------------------------
+# Граф сети родства
 edges <- pairs[kin >= KIN_EDGE, .(from = meta$sample[i], to = meta$sample[j], weight = kin)]
 net <- graph_from_data_frame(edges, directed = FALSE, vertices = meta[, .(sample, region, subtype)])
 component_sizes <- sort(components(net)$csize, decreasing = TRUE)

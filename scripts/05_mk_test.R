@@ -1,10 +1,4 @@
 # 05_mk_test.R - Этап 4. Поиск генов, испытавших адаптацию
-#
-# 1. Аннотация SNP по GFF и референсному геному: CDS, синонимичная или несинонимичная замена.
-# 2. Тест Макдональда-Крейтмана (MK) для пар географических групп.
-# 3. HKA-тест: согласованность полиморфизма в регионе и различий с TUR по хромосомам.
-# 4. Гены-кандидаты: несинонимичные SNP с сильными различиями частот между регионами.
-#
 # Необходимые пакеты: data.table, Biostrings
 # Запуск: Rscript scripts/05_mk_test.R   (после 04_diversity_selection.R)
 
@@ -17,13 +11,13 @@ hap  <- dat$hap
 snp  <- dat$snp
 meta <- dat$meta
 
-# ---- Параметры --------------------------------------------------------------
+# Параметры
 FIXED_DELTA <- 0.80
 MIN_LINES   <- 8
 M_PROJ      <- 12
 REF_POP     <- "TUR"
 
-# ---- 1. Аннотация генов ----
+# 1. Аннотация генов
 gff <- fread(cmd = paste("gzip -dc", PATH$gff, "| grep -v '^#'"), sep = "\t", header = FALSE,
              quote = "", col.names = c("seqid", "source", "type", "start", "end", "score",
                                        "strand", "phase", "attr"))
@@ -50,7 +44,7 @@ setorder(cds, transcript, start)
 message(sprintf("Аннотация: %d белок-кодирующих генов, %d канонических транскриптов",
                 nrow(genes), length(canonical)))
 
-# ---- 2. Какие SNP попадают в гены и в CDS ----
+# 2. Какие SNP попадают в гены и в CDS
 snp_pos <- snp[, .(id, chr, start = pos, end = pos)]
 setkey(cds, chr, start, end); setkey(genes, chr, start, end)
 in_cds  <- foverlaps(snp_pos, cds, nomatch = NULL)[, .SD[1], by = id]
@@ -106,7 +100,7 @@ annotation_table <- annotation_table[match(c("CDS: несинонимичная"
 print(annotation_table)
 save_table(annotation_table, "tab4_snp_annotation")
 
-# ---- 3. Тест Макдональда-Крейтмана ----
+# 3. Тест Макдональда-Крейтмана
 cnt <- pop_counts(hap, meta$region)
 coding_idx <- match(coding_snps$id, snp$id)
 is_nonsyn  <- coding_snps$effect == "несинонимичная"
@@ -131,7 +125,7 @@ mk_table <- mk[, .(`Группа 1` = pop1, `Группа 2` = pop2, `F_ST` = ro
 print(mk_table)
 save_table(mk_table, "tab4_mk_test")
 
-# ---- 4. HKA-тест (Hudson, Kreitman, Aguadé, 1987) ----
+# 4. HKA-тест (Hudson, Kreitman, Aguadé, 1987)
 hka_test <- function(region) {
   P <- project_sites(cnt$k[region, ], cnt$n[region, ], M_PROJ)
   seg <- 1 - P[, 1] - P[, M_PROJ + 1]
@@ -155,7 +149,7 @@ hka_table <- hka_summary[, .(Регион = region, `T (оценка)` = round(T
 print(hka_table)
 save_table(hka_table, "tab4_hka_test")
 
-# ---- 5. Гены-кандидаты ----
+# 5. Гены-кандидаты
 pair <- combn(REGIONS, 2)
 nonsyn <- coding_snps[effect == "несинонимичная"]
 nonsyn_idx <- match(nonsyn$id, snp$id)

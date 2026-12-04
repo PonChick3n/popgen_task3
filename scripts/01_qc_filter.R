@@ -1,9 +1,4 @@
 # 01_qc_filter.R - Этап 0. Контроль качества и фильтрация SNP
-#   1. Читает метаданные и приводит названия образцов к названиям в VCF.
-#   2. Переводит VCF в GDS, считает по сайтам и образцам пропуски, гетерозиготность и F.
-#   3. Показывает, что большинство "гетерозигот" - артефакт паралогов.
-#   4. Фильтрует данные и сохраняет два набора SNP: полный и структурный (MAF >= 0.05).
-#   5. Проверяет фильтр на соседних SNP одного GBS-фрагмента.
 # Необходимые пакеты: data.table, ggplot2, patchwork, readxl, vcfR, gdsfmt, SNPRelate
 # Запуск: Rscript scripts/01_qc_filter.R
 
@@ -16,13 +11,13 @@ suppressPackageStartupMessages({
   library(patchwork)
 })
 
-# ---- Параметры фильтрации ---------------------------------------------------
+# Параметры фильтрации
 MIN_QUAL      <- 30
 MIN_CALL_RATE <- 0.70
 MIN_MAF       <- 0.05
 SELFING_RATE  <- 0.98
 
-# ---- 1. Метаданные образцов ----
+# 1. Метаданные образцов
 meta <- as.data.table(read_excel(PATH$meta))
 setnames(meta, c("seq_id", "location", "region", "subtype", "lon", "lat"))
 
@@ -30,7 +25,7 @@ meta[, sample := as.character(as.integer(sub("vir_", "", seq_id)))]
 meta[region == "ETHI", region := "ETH"]
 meta[, region := factor(region, levels = REGIONS)]
 
-# ---- 2. VCF -> GDS и чтение генотипов ----
+# 2. VCF -> GDS и чтение генотипов
 if (!file.exists(PATH$gds_raw)) {
   snpgdsVCF2GDS(PATH$vcf, PATH$gds_raw, method = "biallelic.only", verbose = FALSE)
 }
@@ -56,7 +51,7 @@ meta <- meta[match(rownames(geno), sample)]
 n_samples <- nrow(geno)
 message(sprintf("Исходные данные: %d образцов, %d биаллельных SNP", n_samples, ncol(geno)))
 
-# ---- 3. Статистики качества по сайтам ----
+# 3. Статистики качества по сайтам
 n_ref_hom <- colSums(geno == 2, na.rm = TRUE)
 n_het     <- colSums(geno == 1, na.rm = TRUE)
 n_alt_hom <- colSums(geno == 0, na.rm = TRUE)
@@ -90,7 +85,7 @@ qc_summary <- data.table(
 print(qc_summary)
 save_table(qc_summary, "tab0_qc_summary")
 
-# ---- 4. Баланс аллелей в гетерозиготах (по глубине покрытия AD) ----
+# 4. Баланс аллелей в гетерозиготах (по глубине покрытия AD)
 vcf_part <- read.vcfR(PATH$vcf, nrows = 20000, verbose = FALSE)
 gt_part  <- extract.gt(vcf_part, element = "GT")
 ad_part  <- extract.gt(vcf_part, element = "AD")
@@ -118,7 +113,7 @@ meta[, depth := colMeans(dp_part, na.rm = TRUE)[sample]]
 meta[, het_rate := rowSums(geno == 1, na.rm = TRUE) / rowSums(!is.na(geno))]
 rm(vcf_part, gt_part, ad_part, dp_part, ad_ref, ad_alt, alt_fraction, enough_reads)
 
-# ---- 5. Рисунок: диагностика качества исходных данных ----
+# 5. Рисунок: диагностика качества исходных данных
 p_a <- ggplot(snp, aes(h_obs)) +
   geom_histogram(binwidth = 0.02, boundary = 0, fill = "grey35") +
   labs(title = "А. Гетерозиготность сайтов",
@@ -150,7 +145,7 @@ p_d <- ggplot(meta, aes(region, het_rate, colour = region)) +
 
 save_plot((p_a | p_b) / (p_c | p_d), "fig0_qc_raw", width = 9, height = 5.6)
 
-# ---- 6. Фильтрация ----
+# 6. Фильтрация
 hap <- matrix(NA_integer_, nrow = nrow(geno), ncol = ncol(geno), dimnames = dimnames(geno))
 hap[geno == 2] <- 0L
 hap[geno == 0] <- 1L
@@ -184,7 +179,7 @@ snp[, id := paste0(chr, "_", pos)]
 snp[, structural := maf >= MIN_MAF]
 colnames(hap) <- snp$id
 
-# ---- Проверка фильтра на соседних SNP одного GBS-фрагмента -------------------
+# Проверка фильтра на соседних SNP одного GBS-фрагмента
 pairs <- data.table(i = seq_len(nrow(snp) - 1), j = seq_len(nrow(snp) - 1) + 1L)
 pairs <- pairs[snp$chr[i] == snp$chr[j] & snp$pos[j] - snp$pos[i] <= 150 &
                  snp$n_minor[i] >= 5 & snp$n_minor[j] >= 5]
@@ -230,7 +225,7 @@ sample_table <- meta[, .(`Число образцов` = .N,
 print(sample_table)
 save_table(sample_table, "tab0_samples")
 
-# ---- 7. Сохранение отфильтрованных данных ----
+# 7. Сохранение отфильтрованных данных
 saveRDS(list(hap = hap, snp = snp, meta = meta), PATH$rds)
 
 geno_gds <- 2L - 2L * hap

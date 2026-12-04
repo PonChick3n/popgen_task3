@@ -8,7 +8,7 @@ suppressPackageStartupMessages({
   library(ggplot2)
 })
 
-# ---- Пути -------------------------------------------------------------------
+# Пути
 PATH <- list(
   vcf     = "data/chickpea_142.recode.vcf.gz",
   meta    = "data/chickpea_data.xlsx",
@@ -22,7 +22,7 @@ PATH <- list(
 )
 for (d in c("results/data", PATH$fig, PATH$tab)) dir.create(d, recursive = TRUE, showWarnings = FALSE)
 
-# ---- Хромосомы --------------------------------------------------------------
+# Хромосомы
 CHROM <- data.table(
   genbank = sprintf("CM0017%02d.1", 64:71),
   refseq  = sprintf("NC_0211%02d.1", 60:67),
@@ -30,14 +30,14 @@ CHROM <- data.table(
   length  = c(48359943, 36634854, 39989001, 49191682, 48169137, 59463898, 48961560, 16477302)
 )
 
-# ---- Участки с длинными блоками гаплотипов -----------------------------------
+# Участки с длинными блоками гаплотипов
 HAPLO_BLOCKS <- data.table(chr = c("Ca4", "Ca1"), start = c(25e6, 30e6), end = c(40e6, 40e6))
 in_blocks <- function(chr, pos) {
   Reduce(`|`, lapply(seq_len(nrow(HAPLO_BLOCKS)), function(i)
     chr == HAPLO_BLOCKS$chr[i] & pos > HAPLO_BLOCKS$start[i] & pos <= HAPLO_BLOCKS$end[i]))
 }
 
-# ---- Региональные популяции -------------------------------------------------
+# Региональные популяции
 REGIONS <- c("MOR", "TUR", "LEB", "ETH", "UZB", "IND")
 REGION_NAME <- c(
   MOR = "Средиземноморье (MOR)",
@@ -53,7 +53,7 @@ REGION_COL <- c(
 )
 SUBTYPE_SHAPE <- c(desi = 16, kabuli = 17)
 
-# ---- Оформление графиков ----------------------------------------------------
+# Оформление графиков
 theme_set(
   theme_bw(base_size = 11) +
     theme(panel.grid.minor = element_blank(),

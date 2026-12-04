@@ -1,12 +1,4 @@
 # 06_migration_phylogeny.R - Этап 5. Миграция и филогения
-#
-# 1. f3-статистика: тест на смешанное происхождение каждой популяции.
-# 2. f4-статистика: тест древовидности для четвёрок популяций.
-# 3. ABBA-BABA (статистика D Паттерсона): тест на интрогрессию, предковый аллель - преобладающий в TUR.
-# 4. Тест Мантеля на изоляцию расстоянием.
-# 5. Дерево максимального правдоподобия с моделью Кимуры (K80/K2P) и бутстреп-поддержкой.
-# f3, целевые f4 и D считаются дважды: по всем SNP и без блоков Ca4 и Ca1.
-#
 # Необходимые пакеты: data.table, ggplot2, patchwork, ggrepel, geosphere, vegan,
 #                     ape, phangorn
 # Запуск: Rscript scripts/06_migration_phylogeny.R   (после этапов 0-2)
@@ -28,7 +20,7 @@ snp  <- dat$snp
 meta <- dat$meta
 set.seed(SEED)
 
-# ---- Параметры --------------------------------------------------------------
+# Параметры
 REF_POP    <- "TUR"
 MIN_LINES  <- 8
 N_PERM     <- 9999
@@ -41,7 +33,7 @@ outside_blocks <- !in_blocks(snp$chr, snp$pos)
 p <- cnt$p; n <- cnt$n
 p[n < MIN_LINES] <- NA
 
-# ---- 1. f3-статистика ----
+# 1. f3-статистика
 f3_test <- function(target, a, b, keep = rep(TRUE, ncol(p))) {
   term <- (p[target, ] - p[a, ]) * (p[target, ] - p[b, ]) -
     p[target, ] * (1 - p[target, ]) / (n[target, ] - 1)
@@ -73,7 +65,7 @@ f3_min_table <- f3_min[, .(`Набор SNP`, `Популяция C` = target, `�
 print(f3_min_table)
 save_table(f3_min_table, "tab5_f3_min")
 
-# ---- 2. f4-статистика ----
+# 2. f4-статистика
 f4_test <- function(a, b, c, d, keep = rep(TRUE, ncol(p))) {
   term <- (p[a, ] - p[b, ]) * (p[c, ] - p[d, ])
   jk <- block_jackknife(term[keep], block = block[keep])
@@ -106,7 +98,7 @@ f4_selected_table <- f4_selected[, .(`f4(A,B;C,D)` = sprintf("(%s,%s;%s,%s)", A,
 print(f4_selected_table)
 save_table(f4_selected_table, "tab5_f4_selected")
 
-# ---- 3. ABBA-BABA (статистика D) ----
+# 3. ABBA-BABA (статистика D)
 p_ref <- cnt$p[REF_POP, ]
 polarised <- cnt$n[REF_POP, ] >= 12 & p_ref != 0.5
 derived <- p
@@ -142,7 +134,7 @@ abba_table <- abba_baba[, .(`Набор SNP`, P1, P2, P3, BBAA = round(BBAA, 1),
 print(abba_table)
 save_table(abba_table, "tab5_abba_baba")
 
-# ---- 4. Тест Мантеля на изоляцию расстоянием ----
+# 4. Тест Мантеля на изоляцию расстоянием
 kinship <- readRDS("results/data/kinship.rds")
 gen_dist <- 1 - kinship$ibs
 geo_dist <- distm(as.matrix(meta[, .(lon, lat)]), fun = distHaversine) / 1000
@@ -191,7 +183,7 @@ p_ibd_pop <- ggplot(fst_pairs, aes(km, fst_lin)) +
   labs(x = "Расстояние между центрами регионов, км", y = expression(F[ST] / (1 - F[ST])))
 save_plot(p_ibd + p_ibd_pop + plot_annotation(tag_levels = list(c("А", "Б"))), "fig5_mantel", width = 10.5, height = 4.4)
 
-# ---- 5. Дерево максимального правдоподобия (модель Кимуры K80) ----
+# 5. Дерево максимального правдоподобия (модель Кимуры K80)
 bases <- ifelse(is.na(hap), "n", ifelse(hap == 0, rep(tolower(snp$ref), each = nrow(hap)),
                                         rep(tolower(snp$alt), each = nrow(hap))))
 dimnames(bases) <- list(meta$sample, snp$id)

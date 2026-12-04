@@ -3,7 +3,7 @@
 # (строки - образцы, столбцы - SNP; 0/1/NA), один образец - одна инбредная линия.
 # Необходимые пакеты: data.table
 
-# ---- 1. Число аллелей по популяциям -----------------------------------------
+# 1. Число аллелей по популяциям
 pop_counts <- function(hap, pop) {
   pops <- levels(droplevels(factor(pop)))
   n <- t(sapply(pops, function(p) colSums(!is.na(hap[pop == p, , drop = FALSE]))))
@@ -11,7 +11,7 @@ pop_counts <- function(hap, pop) {
   list(n = n, k = k, p = k / n)
 }
 
-# ---- 2. Разнообразие и F_ST --------------------------------------------------
+# 2. Разнообразие и F_ST
 site_diversity <- function(k, n) {
   ifelse(n >= 2, 2 * k * (n - k) / (n * (n - 1)), NA_real_)
 }
@@ -30,7 +30,7 @@ fst_hudson <- function(k1, n1, k2, n2) {
   sum(tt$num, na.rm = TRUE) / sum(tt$den, na.rm = TRUE)
 }
 
-# ---- 3. Спектр частот с приведением к общему размеру выборки ----------------
+# 3. Спектр частот с приведением к общему размеру выборки
 project_sites <- function(k, n, m) {
   out <- matrix(NA_real_, nrow = length(k), ncol = m + 1, dimnames = list(NULL, 0:m))
   ok <- n >= m
@@ -38,7 +38,7 @@ project_sites <- function(k, n, m) {
   out
 }
 
-# ---- 4. Оценки тета и тесты нейтральности -----------------------------------
+# 4. Оценки тета и тесты нейтральности
 neutrality_stats <- function(xi) {
   m <- length(xi) + 1
   i <- 1:(m - 1)
@@ -70,7 +70,7 @@ neutrality_stats <- function(xi) {
     tajima_d = tajima_d, fay_wu_h = fay_wu_h)
 }
 
-# ---- 5. Блочный складной нож -------------------------------------------------
+# 5. Блочный складной нож
 block_jackknife <- function(num, den = rep(1, length(num)), block) {
   ok <- is.finite(num) & is.finite(den)
   num <- num[ok]; den <- den[ok]; block <- block[ok]
@@ -87,7 +87,7 @@ make_blocks <- function(chr, pos, block_bp = 5e6) {
   paste(chr, pos %/% block_bp, sep = ":")
 }
 
-# ---- 6. Скользящие окна ------------------------------------------------------
+# 6. Скользящие окна
 make_windows <- function(chrom_table, width, step) {
   rbindlist(lapply(seq_len(nrow(chrom_table)), function(i) {
     start <- seq(0, max(chrom_table$length[i] - width / 2, 0), by = step)

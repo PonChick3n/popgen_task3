@@ -1,10 +1,4 @@
 # 04_diversity_selection.R - Этап 3. Сканирование нейтральности и отбора
-#
-# 1. pi, тета Уоттерсона и D Таджимы в скользящих окнах для каждого региона.
-# 2. H-тест Фэя и Ву (нормированный H), предковый аллель - преобладающий в TUR.
-# 3. Сканирование генома по F_ST (регион против TUR) и ROD = 1 - pi_регион / pi_TUR.
-# 4. Окна-кандидаты на действие регионального отбора.
-#
 # Необходимые пакеты: data.table, ggplot2, patchwork
 # Запуск: Rscript scripts/04_diversity_selection.R   (после 01_qc_filter.R)
 
@@ -17,7 +11,7 @@ hap  <- dat$hap
 snp  <- dat$snp
 meta <- dat$meta
 
-# ---- Параметры --------------------------------------------------------------
+# Параметры
 M_PROJ      <- 12
 WIN_WIDTH   <- 5e6
 WIN_STEP    <- 2.5e6
@@ -36,10 +30,10 @@ win_snps <- lapply(seq_len(nrow(windows)), function(w)
 windows[, n_snp := lengths(win_snps)]
 windows[, chr := factor(chr, levels = CHROM$chr)]
 
-# ---- 1. pi, тета Уоттерсона и D Таджимы ----
+# 1. pi, тета Уоттерсона и D Таджимы
 proj <- lapply(setNames(REGIONS, REGIONS), function(r) project_sites(cnt$k[r, ], cnt$n[r, ], M_PROJ))
 
-# --- По всему геному ---
+# По всему геному
 outside_blocks <- !in_blocks(snp$chr, snp$pos)
 genome_stats <- rbindlist(lapply(REGIONS, function(r) {
   P <- proj[[r]]
@@ -58,7 +52,7 @@ genome_table <- genome_stats[, .(Регион = region, `Сайтов` = n_sites
 print(genome_table)
 save_table(genome_table, "tab3_diversity_genome")
 
-# --- В окнах ---
+# В окнах
 window_stats <- function(P) {
   rbindlist(lapply(win_snps, function(idx) {
     idx <- idx[!is.na(P[idx, 1])]
@@ -74,7 +68,7 @@ win_div <- rbindlist(lapply(REGIONS, function(r)
 win_div[, region := factor(region, levels = REGIONS)]
 win_div[, `:=`(pi_mb = pi / ((end - start) / 1e6), theta_w_mb = theta_w / ((end - start) / 1e6))]
 
-# ---- 2. H-тест Фэя и Ву ----
+# 2. H-тест Фэя и Ву
 p_ref <- cnt$p[REF_POP, ]
 polarised <- cnt$n[REF_POP, ] >= M_PROJ & p_ref != 0.5
 ancestral_is_alt <- p_ref > 0.5
@@ -108,7 +102,7 @@ win_h <- rbindlist(lapply(h_regions, function(r)
   cbind(windows, region = r, window_stats(proj_derived[[r]]))))
 win_h[, region := factor(region, levels = REGIONS)]
 
-# ---- 3. Сканирование F_ST и ROD (каждый регион против TUR) ----
+# 3. Сканирование F_ST и ROD (каждый регион против TUR)
 scan <- rbindlist(lapply(h_regions, function(r) {
   tt <- fst_terms(cnt$k[r, ], cnt$n[r, ], cnt$k[REF_POP, ], cnt$n[REF_POP, ])
   pi_site_r   <- site_pi(proj[[r]])
@@ -140,7 +134,7 @@ scan_genome <- rbindlist(lapply(h_regions, function(r) {
              rod = 1 - sum(pi_r[both]) / sum(pi_ref[both]))
 }))
 
-# ---- 4. Окна-кандидаты на действие отбора ----
+# 4. Окна-кандидаты на действие отбора
 scan[!is.na(fst), `:=`(fst_cut = quantile(fst, FST_TOP), rod_cut = quantile(rod, ROD_TOP, na.rm = TRUE)),
      by = region]
 scan[, candidate := !is.na(fst) & fst >= fst_cut & !is.na(rod) & rod >= rod_cut]
@@ -191,7 +185,7 @@ save_table(scan[, .(chr, start, end, region, n_both, fst = round(fst, 3), rod = 
                     tajima_d = round(tajima_d, 3), fay_wu_h = round(fay_wu_h, 3), candidate)],
            "tab3_windows_fst_rod")
 
-# ---- 5. Рисунки ----
+# 5. Рисунки
 chr_facets <- facet_grid(. ~ chr, scales = "free_x", space = "free_x", switch = "x")
 x_mb <- scale_x_continuous(breaks = c(10, 30, 50), expand = expansion(mult = 0.03))
 chr_ends <- CHROM[, .(chr = factor(chr, levels = chr), x = length / 1e6)]
@@ -206,7 +200,7 @@ region_colours <- scale_colour_manual(values = REGION_COL, name = "Регион"
 track_theme <- theme(panel.spacing.x = unit(0.2, "lines"), strip.placement = "outside",
                      axis.title.x = element_blank())
 
-# --- pi и тета_W по хромосомам ---
+# pi и тета_W по хромосомам
 div_long <- melt(win_div, id.vars = c("chr", "mid", "region"), measure.vars = c("pi_mb", "theta_w_mb"))
 div_long[, variable := factor(variable, levels = c("pi_mb", "theta_w_mb"),
                               labels = c("pi на 1 млн п.н.", "тета_W на 1 млн п.н."))]
@@ -218,13 +212,13 @@ p_div <- ggplot(div_long, aes(mid / 1e6, value, colour = region)) +
   theme(plot.caption = element_text(hjust = 0.5, size = 10))
 save_plot(p_div, "fig3_pi_theta", width = 11, height = 4.2)
 
-# --- D Таджимы по хромосомам ---
+# D Таджимы по хромосомам
 p_d <- ggplot(add_runs(win_div[!is.na(tajima_d)]), aes(mid / 1e6, tajima_d, colour = region, group = run)) +
   chr_extent + geom_hline(yintercept = 0, colour = "grey40") +
   geom_hline(yintercept = c(-2, 2), colour = "grey60", linetype = "dashed") +
   geom_line(linewidth = 0.45) + geom_point(size = 0.6) +
   chr_facets + x_mb + region_colours + track_theme + labs(y = "D Таджимы")
-# --- H Фэя и Ву по хромосомам ---
+# H Фэя и Ву по хромосомам
 p_h <- ggplot(add_runs(win_h[!is.na(fay_wu_h)]), aes(mid / 1e6, fay_wu_h, colour = region, group = run)) +
   chr_extent + geom_hline(yintercept = 0, colour = "grey40") +
   geom_line(linewidth = 0.45) + geom_point(size = 0.6) +
@@ -234,7 +228,7 @@ p_h <- ggplot(add_runs(win_h[!is.na(fay_wu_h)]), aes(mid / 1e6, fay_wu_h, colour
 save_plot(p_d / p_h + plot_layout(guides = "collect") + plot_annotation(tag_levels = list(c("А", "Б"))),
           "fig3_tajima_fay_wu", width = 11, height = 5)
 
-# --- F_ST: точки - отдельные SNP, линия - окна, красным - окна-кандидаты ---
+# F_ST: точки - отдельные SNP, линия - окна, красным - окна-кандидаты
 p_fst <- ggplot() + chr_extent +
   geom_point(data = snp_fst, aes(pos / 1e6, pmax(fst, 0)), colour = "grey70", size = 0.3) +
   geom_line(data = add_runs(scan[!is.na(fst)]), aes(mid / 1e6, fst, colour = region, group = run), linewidth = 0.5) +
@@ -247,7 +241,7 @@ p_fst <- ggplot() + chr_extent +
   theme(plot.caption = element_text(hjust = 0.5, size = 10))
 save_plot(p_fst, "fig3_fst_scan", width = 11, height = 5)
 
-# --- ROD ---
+# ROD
 p_rod <- ggplot(add_runs(scan[!is.na(rod)]), aes(mid / 1e6, pmax(rod, -1), colour = region)) +
   chr_extent + geom_hline(yintercept = 0, colour = "grey40") +
   geom_line(aes(group = run), linewidth = 0.5) +
